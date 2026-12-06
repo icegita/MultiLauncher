@@ -124,23 +124,17 @@ public partial class MainForm
     internal bool UpdateUiBusy => _updating;
 
     // DEC-067：源码包（zipball）没有官方摘要可 pin —— GitHub 的 zipball 是现场生成的，release 只给二进制
-    // 资产挂 digest。所以这条链改验**内容身份**：解压出来的 CMakeLists.txt 里 `project(strata VERSION x)`
-    // 必须等于刚探到的那个 tag。抓得住"下错内容"（URL 指错、门户页伪装 200、CDN 串包），
-    // 传输被截断则由 zip 的 CRC 与中央目录挡在解压那一关。
+    // 资产挂 digest。所以这条链改验**内容身份**：解压包里的源码版本必须等于刚探到的那个 tag。
+    // 抓得住"下错内容"（URL 指错、门户页伪装 200、CDN 串包），传输被截断则由 zip 的 CRC 与中央目录挡在解压那一关。
+    // 2026-11-24（DEC-229）：版本落点随布局走 —— 新布局（0.2.20 起）读包内 `terminal\strata_cli\__init__.py`
+    // 的 PRODUCT_VERSION（v0.2.20 根目录没有 CMakeLists.txt），读不到才回退根 CMakeLists（旧包）。
     // 返回 false = 对不上（found 里给读到的值，读不到就是空串），调用方必须收手、一个文件都不覆盖。
     internal static bool SourceVersionMatches(string srcRoot, string wantVersion, out string found)
     {
-        found = "";
-        try
-        {
-            var text = File.ReadAllText(Path.Combine(srcRoot, "CMakeLists.txt"));
-            var m = System.Text.RegularExpressions.Regex.Match(text, @"project\(strata VERSION\s+([\d.]+)");
-            if (!m.Success) return false;
-            found = m.Groups[1].Value;
-            return string.Equals(found.TrimStart('v', 'V'), (wantVersion ?? "").TrimStart('v', 'V'),
-                StringComparison.OrdinalIgnoreCase);
-        }
-        catch { return false; }
+        found = StrataLayout.ReadSourceVersion(srcRoot);
+        if (found.Length == 0) return false;
+        return string.Equals(found.TrimStart('v', 'V'), (wantVersion ?? "").TrimStart('v', 'V'),
+            StringComparison.OrdinalIgnoreCase);
     }
 
     // 自检出口：造一个忙态，断言按钮真的置灰了

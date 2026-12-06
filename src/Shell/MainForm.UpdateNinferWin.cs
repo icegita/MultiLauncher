@@ -47,7 +47,7 @@ public partial class MainForm
         {
             var tmp = Path.Combine(TempDir(), "ninfer-releases.json");
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* 留着也无妨 */ }
-            var python = Path.Combine(_config.Current.Root, ".venv", "Scripts", "python.exe");
+            var python = StrataLayout.FindPython(_config.Current.Root);   // DEC-229：.venv 位置按 Strata 布局解析
             if (!Net.Download(api, tmp, python, out var err))
             {
                 LogN("检查更新失败（网络不可达？）: " + err);
@@ -237,7 +237,7 @@ public partial class MainForm
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* 半截文件下面会重删 */ }
             // ② 下载（只有这一档 + 下一档能取消）
             ReportNinferProgress("下载 " + asset, -1);
-            var dl = Net.Download(url, tmp, Path.Combine(_config.Current.Root, ".venv", "Scripts", "python.exe"),
+            var dl = Net.Download(url, tmp, StrataLayout.FindPython(_config.Current.Root),
                 out var derr,
                 (got, total) => ReportNinferProgress("下载 " + asset, total > 0 ? (double)got / total : -1),
                 () => _ninferCancelWanted);

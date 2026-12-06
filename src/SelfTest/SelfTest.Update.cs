@@ -68,17 +68,21 @@ internal static partial class SelfTest
             W("回退备份: " + backups.Count + (backups.Count > 0 ? "（最新 " + backups[0] + "）" : ""));
             W("快照的家: " + MainForm.StrataBackupRoot(root));
             // 原来那句"回退备份列表可读"判的是 `backups.Count >= 0` —— 那是条永真的空判据（BUG-043 一族），
-            // 换成有内容的：清单读得动 + 快照的家按 DEC-124 派生成 Strata 自己数据目录里那一格（`D:\Strata-data\backup`）、
+            // 换成有内容的：清单读得动 + 快照的家按 DEC-124 派生成 Strata 自己数据目录里那一格（`<目录名>-data\backup`）、
             // 且绝不落回配置备份那层（`data\backup\` 从此只装三个模块的配置备份，混进来就是拿配置格当快照回退）。
-            Check("DEC-116 + DEC-124 回退清单可读，且快照的家 = D:\\Strata-data\\backup 那一格（不落回配置备份那层）",
-                MainForm.StrataBackupRoot(root).Length > 0
-                && MainForm.StrataBackupRoot(root).EndsWith(Path.Combine("Strata-data", "backup"), StringComparison.OrdinalIgnoreCase)
-                && !MainForm.StrataBackupRoot(root).StartsWith(
+            // DEC-229：期望值按**当前 Root 的叶子名**派生，不再写死 `Strata-data` —— 用户的 Root 指到 D:\Strata-0220 时
+            // 快照家就是 `D:\Strata-0220-data\backup`，把 `D:\Strata` 钉成常量会让换个目录就红（BUG-052 同族）。
+            var snapHome = MainForm.StrataBackupRoot(root);
+            var wantSnapLeaf = Path.GetFileName(root.TrimEnd('\\', '/')) + "-data";
+            Check("DEC-116 + DEC-124 回退清单可读，且快照的家按 Root 派生成 <目录名>-data\\backup（不落回配置备份那层）",
+                snapHome.Length > 0
+                && snapHome.EndsWith(Path.Combine(wantSnapLeaf, "backup"), StringComparison.OrdinalIgnoreCase)
+                && !snapHome.StartsWith(
                     Path.Combine(AppContext.BaseDirectory, "data", "backup"), StringComparison.OrdinalIgnoreCase),
-                MainForm.StrataBackupRoot(root) + "｜" + backups.Count + " 份");
+                snapHome + "｜" + backups.Count + " 份");
 
             // --- 用例 6：更新检查的真实网络通路 ---
-            var python = Path.Combine(root, ".venv", "Scripts", "python.exe");
+            var python = StrataLayout.FindPython(root);   // DEC-229：.venv 位置按布局解析
             var tmp = MainForm.Scratch("strata-selftest-release.json");
             string nerr;
             bool netOk = Net.Download("https://api.github.com/repos/Niko1221/Strata/releases/latest", tmp, python, out nerr);
@@ -557,6 +561,67 @@ internal static partial class SelfTest
                         !MainForm.SourceVersionMatches(vd, "0.1.39", out var fv3) && fv3.Length == 0);
                 }
                 finally { try { Directory.Delete(vd, true); } catch { /* 临时目录清理失败不影响结论 */ } }
+            }
+            // --- 用例 7f：Strata 布局解析（DEC-229）---
+            // 0.2.16 起源码搬进 terminal\、根目录没有 CMakeLists.txt / serve\；壳的启动 / SETUP / 版本 / 更新校验
+            // 都改走 StrataLayout 探测。这里喂两套临时目录形状（都只在本进程的 data\tmp 里），断言选中的路径与版本。
+            {
+                var lr = MainForm.Scratch("selftest-layout-" + Guid.NewGuid().ToString("N")[..8]);
+                Directory.CreateDirectory(lr);
+                try
+                {
+                    var oldRoot = Path.Combine(lr, "old");
+                    Directory.CreateDirectory(Path.Combine(oldRoot, "serve"));
+                    File.WriteAllText(Path.Combine(oldRoot, "serve", "server.py"), "# old\n");
+                    File.WriteAllText(Path.Combine(oldRoot, "CMakeLists.txt"), "project(strata VERSION 0.1.45 LANGUAGES CXX)\n");
+                    File.WriteAllText(Path.Combine(oldRoot, "START-HERE.bat"), "@echo off\n");
+                    Directory.CreateDirectory(Path.Combine(oldRoot, ".venv", "Scripts"));
+                    File.WriteAllText(Path.Combine(oldRoot, ".venv", "Scripts", "python.exe"), "");
+
+                    var newRoot = Path.Combine(lr, "new");
+                    Directory.CreateDirectory(Path.Combine(newRoot, "terminal", "serve"));
+                    File.WriteAllText(Path.Combine(newRoot, "terminal", "serve", "server.py"), "# new\n");
+                    File.WriteAllText(Path.Combine(newRoot, "terminal", "setup.py"), "# setup\n");
+                    Directory.CreateDirectory(Path.Combine(newRoot, "terminal", "strata_cli"));
+                    File.WriteAllText(Path.Combine(newRoot, "terminal", "strata_cli", "__init__.py"),
+                        "SCHEMA_VERSION = 1\nPRODUCT_VERSION = \"0.2.20\"\n");
+                    Directory.CreateDirectory(Path.Combine(newRoot, "terminal", ".venv", "Scripts"));
+                    File.WriteAllText(Path.Combine(newRoot, "terminal", ".venv", "Scripts", "python.exe"), "");
+
+                    var lo = StrataLayout.Resolve(oldRoot);
+                    var ln = StrataLayout.Resolve(newRoot);
+                    Check("布局：旧布局选中根 serve\\server.py + START-HERE.bat，工作目录 = 根",
+                        !lo.NewLayout && lo.ServerScript == Path.Combine(oldRoot, "serve", "server.py")
+                        && lo.SetupEntry == Path.Combine(oldRoot, "START-HERE.bat") && !lo.SetupIsPython
+                        && lo.ServiceWorkingDir == oldRoot && lo.SetupWorkingDir == oldRoot,
+                        lo.ServerScript + "｜" + lo.SetupEntry);
+                    Check("布局：新布局选中 terminal\\serve\\server.py + terminal\\setup.py，工作目录 = terminal",
+                        ln.NewLayout && ln.ServerScript == Path.Combine(newRoot, "terminal", "serve", "server.py")
+                        && ln.SetupEntry == Path.Combine(newRoot, "terminal", "setup.py") && ln.SetupIsPython
+                        && ln.ServiceWorkingDir == Path.Combine(newRoot, "terminal")
+                        && ln.SetupWorkingDir == Path.Combine(newRoot, "terminal"),
+                        ln.ServerScript + "｜" + ln.SetupEntry);
+                    Check("布局：.venv 两处都认（根没有时退 terminal\\.venv）",
+                        lo.Python == Path.Combine(oldRoot, ".venv", "Scripts", "python.exe")
+                        && ln.Python == Path.Combine(newRoot, "terminal", ".venv", "Scripts", "python.exe"),
+                        ln.Python);
+                    Check("版本：旧布局读 CMakeLists、新布局读 terminal\\strata_cli\\__init__.py 的 PRODUCT_VERSION",
+                        MainForm.ReadLocalVersion(oldRoot) == "0.1.45" && MainForm.ReadLocalVersion(newRoot) == "0.2.20",
+                        MainForm.ReadLocalVersion(oldRoot) + " / " + MainForm.ReadLocalVersion(newRoot));
+                    // 关键：从旧布局原地升到 0.2.20 时根目录会留着旧 CMakeLists（覆盖只拷不删）—— 新落点必须优先
+                    File.WriteAllText(Path.Combine(newRoot, "CMakeLists.txt"), "project(strata VERSION 0.1.45 LANGUAGES CXX)\n");
+                    Check("版本：新布局 + 根目录旧 CMakeLists 残留时仍读 0.2.20（升级后不再误报新版）",
+                        MainForm.ReadLocalVersion(newRoot) == "0.2.20" && MainForm.SourceVersionMatches(newRoot, "v0.2.20", out _)
+                        && !MainForm.SourceVersionMatches(newRoot, "0.1.45", out _),
+                        MainForm.ReadLocalVersion(newRoot));
+                    // 更新链的包内校验：官方 zipball 根目录同样有 terminal\strata_cli\__init__.py
+                    var pkg = Path.Combine(lr, "pkg");
+                    Directory.CreateDirectory(Path.Combine(pkg, "terminal", "strata_cli"));
+                    File.WriteAllText(Path.Combine(pkg, "terminal", "strata_cli", "__init__.py"), "PRODUCT_VERSION = \"0.2.20\"\n");
+                    Check("更新校验：新布局源码包按 terminal\\strata_cli 的 PRODUCT_VERSION 认身份",
+                        MainForm.SourceVersionMatches(pkg, "0.2.20", out var pf) && pf == "0.2.20", pf);
+                }
+                finally { try { Directory.Delete(lr, true); } catch { /* 临时目录清理失败不影响结论 */ } }
             }
             // toast 的摆位（纯函数，2026-10-04 改版）：宿主窗内水平居中、单条中线距窗底 1/4 窗高；
             // 没宿主（主窗藏着）时对屏幕工作区套同一条规矩；贴边时夹回可见区

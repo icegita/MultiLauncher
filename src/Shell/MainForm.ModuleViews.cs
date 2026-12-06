@@ -166,6 +166,11 @@ public partial class MainForm
         public required Func<(string Memo, Color Color)> StatusMemo { get; init; }
         /// 「版本」那一行的当前值（Strata = 源码 + 引擎两档；llama = 目录名里的 b 号；Ninfer = 本地哈希反查资产表）
         public required Func<string> CurrentVersion { get; init; }
+        /// <summary>DEC-232：更新窗第三行那枚「同时更新引擎」勾选 —— 只有 Strata 一条链管两样（源码 + 引擎）。
+        /// null = 这一面没有这档选择（llama / Ninfer 换的是整包，没有第二个可选项），勾选不出面。
+        /// 读口给窗、写口落 `MultiLauncher.ini` 的 `SyncEngineOnUpgrade`。</summary>
+        public Func<bool>? EngineSyncGet { get; init; }
+        public Action<bool>? EngineSyncSet { get; init; }
         public required Action ShowUpdateDetail { get; init; }
         public required Action StartUpgrade { get; init; }
         public required Action SkipOffer { get; init; }
@@ -223,6 +228,12 @@ public partial class MainForm
         bool IUpdatePane.UpdateBusy() => UpdateBusy();
         bool IUpdatePane.UpdateOfferSeen() => UpdateOfferSeen();
         string IUpdatePane.CurrentVersion() => CurrentVersion();
+        bool IUpdatePane.HasEngineOption => EngineSyncGet is not null;
+        bool IUpdatePane.EngineSync
+        {
+            get => EngineSyncGet?.Invoke() ?? true;
+            set => EngineSyncSet?.Invoke(value);
+        }
         void IUpdatePane.CheckUpdateNow() => CheckUpdateNow();
         void IUpdatePane.ShowUpdateDetail() => ShowUpdateDetail();
         void IUpdatePane.StartUpgrade() => StartUpgrade();
@@ -361,6 +372,9 @@ public partial class MainForm
         UpdateArrowLit = () => UpdateOfferForSettings().Show,
         StatusMemo = UpdateStatusForSettings,
         CurrentVersion = () => { var (src, eng) = VersionsForSettings(); return $"源码 {src} · 引擎 {eng}"; },
+        // DEC-232：这一条链管两样（源码 + 引擎），所以更新窗第三行多一枚「同时更新引擎」勾选
+        EngineSyncGet = () => SyncEngineOnUpgrade,
+        EngineSyncSet = v => SyncEngineOnUpgrade = v,
         ShowUpdateDetail = ShowUpdateDetail,
         StartUpgrade = DoUpgrade,
         SkipOffer = SkipCurrentVersion,

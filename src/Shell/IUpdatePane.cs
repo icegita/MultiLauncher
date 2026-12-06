@@ -32,6 +32,15 @@ internal interface IUpdatePane
     /// <summary>「版本」那一行的当前值。</summary>
     string CurrentVersion();
 
+    /// <summary>这一面的升级要不要问「同时更新引擎」（DEC-232）。只有 Strata 一条链管两样东西 ——
+    /// 源码 + 引擎；llama.cpp / Ninfer 换的是整包二进制、本程序换的是自己的 exe，都没有第二个可选项。
+    /// false = 更新窗第三行不出现那枚勾选（形状与 DEC-232 之前一字不差）。</summary>
+    bool HasEngineOption { get; }
+
+    /// <summary>那枚「同时更新引擎」勾选的值（写回 = 落 MultiLauncher.ini 的 [Current]）。
+    /// 只在 <see cref="HasEngineOption"/> 为真的那一面有意义；其余的读写都是空操作。</summary>
+    bool EngineSync { get; set; }
+
     void CheckUpdateNow();
     void ShowUpdateDetail();
     void StartUpgrade();

@@ -12,14 +12,17 @@ internal static partial class SelfTest
             var after = SnapshotRunDir(MainForm.RealRunConfigDir());
             var delta = RunDirDelta(realRunBefore, after);
             // DEC-138（E-11 那一族的自我复查）：两个空名单相比也是"一字不差" —— 所以先钉前提：整份快照那一格在本机得有货。
-            Check("DEC-138 缺口9 用例前提：整份快照那一格在本机**有货**（没货时上面那条会退化成两个空名单相比 = 半条判据）",
-                strataSnapBefore.Length > 0 && strataSnapBefore != "(不在)" && strataSnapBefore != "(读不动)",
-                $"[{strataSnapBefore}]");
-            Check("⓪ DEC-138 缺口9：自检没动 Strata 的两格退路 —— 配置备份格与整份快照格的**目录名单**跑前跑后一字不差",
-                strataCfgBakBefore == SnapshotDirNames(MainForm.ModuleBackupDir("strata"))
-                && strataSnapBefore == SnapshotDirNames(MainForm.StrataBackupRoot(root)),
-                $"配置备份 [{strataCfgBakBefore}] -> [{SnapshotDirNames(MainForm.ModuleBackupDir("strata"))}]；" +
-                $"整份快照 [{strataSnapBefore}] -> [{SnapshotDirNames(MainForm.StrataBackupRoot(root))}]");
+            // DEC-229：前提按**当前 Root** 判 —— Root 指到没升级过快照的目录时（例如 0.2.20 的隔离测试目录）这一格本来就空，
+            // 不许把"某台机器某一次恰好有快照"钉成常量红；判不了就明写 SKIP（conventions：判不了就当没这条校验）。
+            var snapHasPayload = strataSnapBefore.Length > 0 && strataSnapBefore != "(不在)" && strataSnapBefore != "(读不动)";
+            if (snapHasPayload)
+                Check("⓪ DEC-138 缺口9：整份快照那一格跑前有货，且自检没动 Strata 的两格退路 —— 配置备份格与整份快照格的**目录名单**跑前跑后一字不差",
+                    strataCfgBakBefore == SnapshotDirNames(MainForm.ModuleBackupDir("strata"))
+                    && strataSnapBefore == SnapshotDirNames(MainForm.StrataBackupRoot(root)),
+                    $"配置备份 [{strataCfgBakBefore}] -> [{SnapshotDirNames(MainForm.ModuleBackupDir("strata"))}]；" +
+                    $"整份快照 [{strataSnapBefore}] -> [{SnapshotDirNames(MainForm.StrataBackupRoot(root))}]");
+            else
+                W("SKIP  DEC-138 缺口9：整份快照那一格为空/不在（[" + strataSnapBefore + "]）—— 换个没升级过的 Root 本来就没有，这一趟判不了，不判红");
             Check("⓪ 跑一次 --selftest 没动真实 data\\config\\strata\\ 的任何一份（物化全改道 " + runTmp + "）",
                 delta.Length == 0, delta + "｜跑前 " + realRunBefore.Count + " 份、跑后 " + after.Count + " 份");
             // llama 家底：内容逐字节没动、文件名没被换、备份目录里也没多出自检造的"历史"

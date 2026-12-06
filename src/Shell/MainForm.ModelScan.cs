@@ -36,7 +36,29 @@ public partial class MainForm
                 var pack = Arg("--pack");
                 var native = Arg("--native");
                 var mtp = Arg("--mtp");
-                if (pack is null || native is null) { ready = false; note = "配置里缺 --pack/--native"; }
+                var model = Arg("--model");
+                if (model is not null)
+                {
+                    // .strata 档（Qwen4 那一族）：--model <.strata> + --ple-gguf <PLE.gguf>，**没有** --pack/--native。
+                    // 就绪 = 两枚文件都在、tokenizer 目录里有 vocab.json。
+                    // tokenizer 目录优先取 config 的 tokenizer 字段，缺该字段才回退到 --model 同目录下的 tokenizer\。
+                    // 注意：带 --model 就按这一支判，不再走下面的 GGUF 判定（两者不会同时出现在一份配置里）。
+                    var ple = Arg("--ple-gguf");
+                    var tok = node?["tokenizer"]?.GetValue<string>() ?? "";
+                    if (!File.Exists(model)) { ready = false; note = ".strata 模型文件不存在（--model）"; }
+                    else if (ple is null) { ready = false; note = "配置里缺 --ple-gguf"; }
+                    else if (!File.Exists(ple)) { ready = false; note = "PLE 文件不存在（--ple-gguf）"; }
+                    else
+                    {
+                        var tokDir = tok.Length > 0
+                            ? tok
+                            : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(model)) ?? "", "tokenizer");
+                        if (!File.Exists(Path.Combine(tokDir, "vocab.json")))
+                        { ready = false; note = "tokenizer 目录里没有 vocab.json"; }
+                    }
+                }
+                else if (argv.Contains("--model")) { ready = false; note = "--model 后面没有文件路径"; }
+                else if (pack is null || native is null) { ready = false; note = "配置里缺 --pack/--native"; }
                 else if (!Directory.Exists(pack)) { ready = false; note = "pack 目录不存在"; }
                 else if (!File.Exists(Path.Combine(pack, "tokenizer", "vocab.json"))) { ready = false; note = "pack 还没生成 tokenizer"; }
                 else if (!File.Exists(native)) { ready = false; note = "GGUF 模型文件不存在"; }
@@ -63,6 +85,35 @@ public partial class MainForm
             });
         }
         return list;
+    }
+
+    /// <summary>DEC-236：哪些模型出面「Loop（2 步）」开关 —— qwen4-35b-a3b 的两档（balanced / ud-q4_k_xl）。
+    /// 与 tag 全等、不分大小写；别的一族（iq3_s / swift）不出面。判据只认 tag，不读配置文件 —— 显示条件与
+    /// 「模板里有没有 qwen4_loop 键」解耦（否则他现在这份模板没键、开关就永远不露脸）。</summary>
+    internal static bool IsQwen4LoopModel(string tag) =>
+        tag.Equals("qwen4-35b-a3b-balanced", StringComparison.OrdinalIgnoreCase)
+        || tag.Equals("qwen4-35b-a3b-ud-q4_k_xl", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>DEC-237：qwen4 两件的通用判定（思考档位也按这一组 tag 换表，与 Loop 那枚同一族）。</summary>
+    internal static bool IsQwen4Model(string tag) => IsQwen4LoopModel(tag);
+
+    // DEC-238 自检出口：读 / 拨那枚 Loop 开关。走真实的 CheckedChanged 链（`_qwen4LoopTouched` 照常置位），
+    // 不另开一条"直接写值"的后门 —— 否则自检测的就不是用户那一击。
+    internal bool Qwen4LoopSwitchCheckedForTest => _swQwen4Loop.Checked;
+    internal void SetQwen4LoopForTest(bool on) => _swQwen4Loop.Checked = on;
+
+    /// <summary>「已下载但未配置」的认法（DEC-234）：**一个模型目录可以对应多个量化档**。
+    /// qwen4 那一族是 `models\qwen4-35b-a3b\` 一个目录，配置却是 `strata-qwen4-35b-a3b-balanced.json` /
+    /// `-ud-q4_k_xl.json` 好几份（SETUP 每装一档写一份）；旧判据按「目录名 == tag」一对一认，
+    /// 于是已配好的目录被长期误报成"已下载但未配置"（他那台机器 2026-12-05 就是这个形状，
+    /// 还连带把「模型卡→日志卡间距」那条判据顶红 —— 提示行不为空时它本来就不该量 12px）。
+    /// 认法：tag 与目录名全等（不分大小写），或 tag 以「目录名-」起头（变体的后缀）。</summary>
+    internal static bool ModelDirCoveredByTags(string dirName, IEnumerable<string> tags)
+    {
+        foreach (var t in tags)
+            if (string.Equals(t, dirName, StringComparison.OrdinalIgnoreCase)
+                || t.StartsWith(dirName + "-", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     // 模型数据目录：Strata 目录下的 Strata-data，或与 Strata 目录同级的 Strata-data。
@@ -142,7 +193,7 @@ public partial class MainForm
             foreach (var d in Directory.GetDirectories(modelsDir))
             {
                 var n = Path.GetFileName(d);
-                if (_models.Any(m => string.Equals(m.Tag, n, StringComparison.OrdinalIgnoreCase))) continue;
+                if (ModelDirCoveredByTags(n, _models.Select(m => m.Tag))) continue;
                 if (Directory.EnumerateFiles(d, "*.gguf").Any()) unconfigured.Add(n);
             }
         }
@@ -242,6 +293,11 @@ public partial class MainForm
     //  配置 args 里若自带 --mmap-experts 属于原样透传，壳不再删也不再补。）
     void OnModelChanged()
     {
+        // DEC-236：Loop 开关的 shown 谓词按当前 tag 算，换模型必须重排一次高级区，
+        // 否则从 qwen4 切到别族（或切回来）那枚开关还在/还没露脸。
+        // 守卫：构造早期（BuildAdvancedItems 之前）这里还没有开关表，空排一次会把高度设成 0。
+        if (_advStrataToggles.Count > 0) _advStrata.Height = AdvLayout(_advStrata);
+        SetReasoningItemsFor(SelectedTag());   // DEC-237：思考档位换表（qwen4 = effort 四档）
         var m = SelectedModel();
         if (m is null)
         {

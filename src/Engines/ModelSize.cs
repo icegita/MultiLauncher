@@ -69,12 +69,16 @@ internal static class ModelSize
     /// （第一块只有 317 个），于是估算漏了 33.7 GiB，两个模型显示成 44.6 / 83.8（实际只差 10%）。
     /// 这里按**同目录 + 同前缀 + 同扩展名**把兄弟块一起交出去；调用方按完整路径去重，
     /// 所以「第一块 + 单独的 PLE 文件」那种（本机 iq3_s 的 00002 只有 1 个张量，本来就被 --ple-gguf 点名）不会重复计数。
+    /// **DEC-235（2026-12-05）：只有点名「第一块」才代表整套**。qwen4 的 GGUF 档把第一片切成 `trunk40.gguf` 之后拿它当
+    /// `--native`，`--ple-gguf` 点的是**第二片**（`-00002-of-00002`）—— 老规矩给第二片凑兄弟，就把已经不被引擎读的
+    /// 第一片（24.7 GB）又算进模型体积（显示 ~61.8G，实际加载约 ~38.7G）。第二块本身就只是一块，凑不出"整套"。
     public static IEnumerable<string> WithSiblings(string file)
     {
         yield return file;
         var name = Path.GetFileName(file);
-        var head = Regex.Match(name, @"^(?<p>.*-)\d{4,5}-of-\d{4,5}(?<e>\.[A-Za-z0-9]+)$", RegexOptions.IgnoreCase);
+        var head = Regex.Match(name, @"^(?<p>.*-)(?<i>\d{4,5})-of-\d{4,5}(?<e>\.[A-Za-z0-9]+)$", RegexOptions.IgnoreCase);
         if (!head.Success) yield break;
+        if (!int.TryParse(head.Groups["i"].Value, out var index) || index != 1) yield break;   // 只认第一块
         var dir = Path.GetDirectoryName(file);
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) yield break;
         var pattern = @"^" + Regex.Escape(head.Groups["p"].Value) + @"\d{4,5}-of-\d{4,5}" +
@@ -98,11 +102,13 @@ internal static class ModelSize
 
     // ---------------- 两个后端的「从配置算大小」 ----------------
 
-    /// Strata 侧：模型文件（`--native` 与 `--ple-gguf`，**按完整路径去重 + 分片补齐**——本机实测 swift 那份两者是同一个文件，
-    /// 而它还有第二块装着 907 个张量；iq3_s 那份的第二块是单独的 PLE 文件，去重后不重复计）
-    /// + 附加（`--pack` 目录、`--mtp` 目录）+ KV。
+    /// Strata 侧：模型文件（`--model` / `--native` 与 `--ple-gguf`，**按完整路径去重 + 分片补齐**——本机实测 swift 那份两者是同一个文件，
+    /// 而它还有第二块装着 907 个张量；iq3_s 那份的第二块是单独的 PLE 文件，去重后不重复计；.strata 档（Qwen4 那一族）的模型件
+    /// 点在 `--model`，与 `--native` 同类计入模型体积，`--ple-gguf` 照旧算模型体积，`--mtp` 不参与模型体积）
+    /// + 附加（`--pack`、`--mtp` 目录）+ KV。
     /// KV 的每元素字节按 config 的 `--kv` 映射。注意：**Strata 侧没有实测量样本**（DEC-007 的四个样本都来自
-    /// llama.cpp），这一段是推断，所以显示值统一带 `~`。
+    /// llama.cpp），这一段是推断，所以显示值统一带 `~`；`.strata` 不是 GGUF、头里没有 head/key_length，
+    /// 那一档的 KV 照旧算 0。
     public static string EstimateStrata(string configPath)
     {
         try
@@ -117,7 +123,9 @@ internal static class ModelSize
 
             long extra = 0;
             var named = new List<string>();
-            foreach (var flag in new[] { "--native", "--ple-gguf" })
+            // DEC-233：.strata 档的模型件点在 --model（与 --native 同类，仍按完整路径去重 + 分片补齐）；
+            // --mtp 不进这个名单（它算附加目录，不参与模型体积）。
+            foreach (var flag in new[] { "--model", "--native", "--ple-gguf" })
                 if (Arg(flag) is { } p) named.Add(p);
             long model = ModelBytes(named);   // 分片补齐见 WithSiblings
             foreach (var flag in new[] { "--pack", "--mtp" })

@@ -130,7 +130,10 @@ public partial class MainForm
             s.SelectedIndexChanged += (_, _) => RefreshSaveButton();
             _dirtyWired.Add(s);
         }
-        foreach (var s in new[] { _swKvRes, _swHeadLate, _swFlashAttn })
+        // DEC-238：Loop 这枚是"拨过才落 on/off"（空 = 跟随模板，DEC-236），所以要先记下这次是**人拨的**；
+        // 程序化推视图（ApplySettings 那一路被 _applying 压住）不算，别把模板档位凭空变成显式值。
+        _swQwen4Loop.CheckedChanged += (_, _) => { if (!_applying) _qwen4LoopTouched = true; };
+        foreach (var s in new[] { _swKvRes, _swHeadLate, _swQwen4Loop, _swFlashAttn })
         {
             s.CheckedChanged += (_, _) => RefreshSaveButton();
             _dirtyWired.Add(s);

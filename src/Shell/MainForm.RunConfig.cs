@@ -44,6 +44,53 @@ public partial class MainForm
         return baseCtx;
     }
 
+    // ---- DEC-236：Qwen4 Loop（2 steps）三态 ----
+    // 开关是两态，配置是三态（空 = 跟随模板 / on / off）。空档下亮灭由**模板**里有没有 qwen4_loop 决定，
+    // 这样他实测那份 terminal 配置加了键、界面开着壳也不夺权；拨过一次就落 on/off 明确覆盖。
+    internal static string Qwen4LoopModeFromSwitch(bool on) => on ? "on" : "off";
+
+    /// <summary>模板（D:\Strata 家底，只读）里 qwen4_loop 的值；没有就是空串。</summary>
+    internal static string Qwen4LoopPathInTemplate(Settings s)
+    {
+        if (!IsQwen4LoopModel(s.Model)) return "";
+        var basePath = Path.Combine(s.Root, "strata-" + s.Model + ".json");
+        if (!File.Exists(basePath)) return "";
+        try
+        {
+            var node = JsonNode.Parse(File.ReadAllText(basePath)) as JsonObject;
+            return node?["qwen4_loop"]?.GetValue<string>() ?? "";
+        }
+        catch { return ""; }   // 读不动 = 当作没有（起前 BuildEffectiveConfig 自己会报，这里只管亮灭）
+    }
+
+    /// <summary>开关该不该亮：显式 on/off 照值；空档 = 模板里有 qwen4_loop 就亮。</summary>
+    internal static bool Qwen4LoopCheckedFor(Settings s)
+    {
+        var mode = (s.Qwen4Loop ?? "").Trim();
+        if (mode.Equals("on", StringComparison.OrdinalIgnoreCase)) return true;
+        if (mode.Equals("off", StringComparison.OrdinalIgnoreCase)) return false;
+        return Qwen4LoopPathInTemplate(s).Length > 0;
+    }
+
+    /// <summary>物化时 qwen4_loop 该写什么路径。显式 on：沿用模板值（有的话），没就按标准文件名从数据目录推；
+    /// 空档：完全不动模板原样。off：删键。返回 null = 不写也不删（保持模板原样）。</summary>
+    internal static string? Qwen4LoopPathForMaterialize(Settings s, string templateValue, out bool remove)
+    {
+        remove = false;
+        var mode = (s.Qwen4Loop ?? "").Trim();
+        if (mode.Equals("off", StringComparison.OrdinalIgnoreCase)) { remove = true; return null; }
+        if (mode.Equals("on", StringComparison.OrdinalIgnoreCase))
+        {
+            if (templateValue.Length > 0) return templateValue;
+            // 模板没写但人拨了 on：按 SETUP 的标准落点推（模型数据目录下的 Loop 文件）。
+            var data = FindDataDir(s.Root);
+            return data.Length > 0
+                ? Path.Combine(data, "models", "qwen4-35b-a3b", "Qwen4-35B-A3B-Loop.safetensors")
+                : "";
+        }
+        return null;   // 空档 = 跟随模板：模板有就留着（本来就在 node 里），没有就不写
+    }
+
     internal static bool BuildEffectiveConfig(Settings s, out string effPath, out string error)
         => BuildEffectiveConfig(s, out effPath, out error, null);
 
@@ -70,10 +117,20 @@ public partial class MainForm
         if (s.Prefill.Trim().Length == 0) { error = "--prefill 不能为空（默认 auto）。"; return false; }
         if (s.ArenaPinGib.Trim().Length > 0 && (!int.TryParse(s.ArenaPinGib, out var pin) || pin < 0))
         { error = "arena pin 必须是 >= 0 的整数，或留空沿用配置里的值（不覆盖）。"; return false; }
-        // 思考深度（2026-10-04）：只认聊天页那四个档位（服务端 clean_shared_defaults 也只收这四个，写坏 = 服务拒绝启动）
+        // 思考档位（DEC-237）：qwen4 两件走它自己的 effort 表（off/low/high/xhigh），别族照旧 reasoning_effort
+        // 的 none/low/medium/high。留空 = 不写 = 跟随模板默认值（qwen4 的 SETUP 默认 high）。
         var effort = s.ReasoningEffort.Trim();
-        if (effort.Length > 0 && effort is not ("none" or "low" or "medium" or "high"))
-        { error = "思考深度只能是 none / low / medium / high（或留空 = 不写）。"; return false; }
+        bool q4Effort = IsQwen4Model(s.Model);
+        bool effortOk = q4Effort
+            ? effort is ("" or "off" or "low" or "high" or "xhigh")
+            : effort is ("" or "none" or "low" or "medium" or "high");
+        if (!effortOk)
+        {
+            error = q4Effort
+                ? "Qwen4 思考档只能是 Off / Low / High / X-High（或留空 = 跟随模板）。"
+                : "思考深度只能是 none / low / medium / high（或留空 = 不写）。";
+            return false;
+        }
 
         // GPU：留空 = 引擎自行选卡；0 = 单卡；0,2 = 多卡
         var gpu = s.Gpu.Trim();
@@ -183,6 +240,30 @@ public partial class MainForm
         else env.Remove("STRATA_HEAD_LATE");
         if (env.Count > 0) node["env"] = env; else node.Remove("env");
 
+        // DEC-236：qwen4_loop 三态。模板那一份从 node 读（壳只读家底、不写回），这里只改**内存里的产物**：
+        // off = 删键（拨关就不要 Loop，即使模板写了）；on = 写路径（模板有就沿用，没有按标准落点推）；
+        // 空 = 一个字不动（模板有就带、没有就不带 —— 他的配置加了键就天然生效）。
+        if (IsQwen4LoopModel(s.Model))
+        {
+            var templateLoop = node["qwen4_loop"]?.GetValue<string>() ?? "";
+            var loopPath = Qwen4LoopPathForMaterialize(s, templateLoop, out var removeLoop);
+            if (removeLoop) node.Remove("qwen4_loop");
+            else if (loopPath is not null) node["qwen4_loop"] = loopPath;
+            // 同族的 loop_direct_t1 是 SETUP 的策略键（他那份配置里从未出现），壳一律不碰。
+        }
+
+        // 思考档位落点（DEC-237）：qwen4 走配置顶层 effort（off/low/high/xhigh），**不写** reasoning_effort ——
+        // 服务端 `cfg["reasoning_effort"] = effort_default(cfg)` 一见这个键就返回 None（effort 被压掉），
+        // 所以 qwen4 若还写 shared-settings，界面选的档位会被静默吞掉。留空 = 两个键都不动 = 跟随模板。
+        // 别族照旧：写 shared-settings 的 reasoning_effort（聊天页 Thinking 同款，填了会盖掉聊天页的临时选择）。
+        // 必须在 File.WriteAllText(effPath, node) **之前**改 node —— 产物是这一刻一次性序列化的。
+        string sharedDst = "";
+        if (effort.Length > 0)
+        {
+            if (q4Effort) { node["effort"] = effort; node.Remove("reasoning_effort"); }
+            else sharedDst = SharedSettingsPath(s.Model);
+        }
+
         try
         {
             var dir = RunProductDir();     // DEC-208：产物与伴生文件住 data\config\strata\run\
@@ -193,12 +274,9 @@ public partial class MainForm
             // 网页里的 Chat 设置存在 config 同名的 .shared-settings.json：第一次接过来，免得用户的偏好丢失。
             // 位置必须与产物**同一个目录**（server.py:7086 按 --config 去扩展名派生），所以同用 RunProductDir()。
             var sharedSrc = Path.Combine(s.Root, "strata-" + s.Model + ".shared-settings.json");
-            var sharedDst = SharedSettingsPath(s.Model);
-            if (File.Exists(sharedSrc) && !File.Exists(sharedDst)) File.Copy(sharedSrc, sharedDst, false);
-            // 思考深度（2026-10-04）：Strata 服务端的"默认思考档"就住在这个共享文件里（聊天页的 Thinking 是它，
-            // 服务启动时读、请求没自带档位时套用）。非空 = 每次物化按这一格写入；留空 = 一个字都不碰。
-            // 代价说清：填了这一格，聊天页里临时改的档位会在下次启动服务时被这里盖回来。
-            if (effort.Length > 0) MergeSharedReasoningEffort(sharedDst, effort);
+            var sharedCopyDst = SharedSettingsPath(s.Model);
+            if (File.Exists(sharedSrc) && !File.Exists(sharedCopyDst)) File.Copy(sharedSrc, sharedCopyDst, false);
+            if (sharedDst.Length > 0) MergeSharedReasoningEffort(sharedDst, effort);
         }
         catch (Exception ex) { error = "写入运行配置失败: " + ex.Message; return false; }
         return true;
@@ -225,26 +303,49 @@ public partial class MainForm
     // 让用户用官方 SETUP 装/配另一个模型（壳不接管几十 GB 的下载流程）。
     // 2026-10-02（DEC-033）：重扫从「启停服务」改挂到这里——SETUP 窗一关就自动重扫，
     // 新模型不用再靠"装完来回启停一次服务"拾取；原来那句"装完回来展开下拉会重扫"早已不成立（DEC-015 删了展开重扫）。
+    // 2026-11-24（DEC-229）：新布局没有根 START-HERE.bat，入口改 `terminal\setup.py --setup`（cwd = terminal，
+    // 与官方 bat 里的 cd 一致）；旧布局仍走 START-HERE.bat。两条都用 cmd /c call 起，弹独立的控制台窗。
     internal void RunSetup()
     {
         var s = CollectSettings();
-        var bat = Path.Combine(s.Root, "START-HERE.bat");
-        if (!File.Exists(bat)) { Dialogs.Message(this, "找不到 SETUP", "找不到 " + bat, "Strata 目录对不对？到设置页「Strata」节里核对。", danger: true); return; }
-        LogS("$ 打开 SETUP（START-HERE.bat --setup）：按提示回答问题；关掉 SETUP 窗口后会自动重扫模型");
+        var layout = StrataLayout.Resolve(s.Root);
+        string what;
+        var psi = new ProcessStartInfo("cmd.exe")
+        {
+            WorkingDirectory = layout.SetupWorkingDir,
+            UseShellExecute = false,
+            CreateNoWindow = false,
+        };
+        psi.ArgumentList.Add("/c");
+        psi.ArgumentList.Add("call");
+        if (layout.SetupIsPython)
+        {
+            if (layout.Python.Length == 0)
+            {
+                Dialogs.Message(this, "找不到 Python 环境",
+                    "找不到：\n  " + string.Join("\n  ", StrataLayout.PythonCandidates(s.Root)),
+                    "Strata 目录对不对？到设置页「Strata」节里核对。", danger: true);
+                return;
+            }
+            psi.ArgumentList.Add(layout.Python);
+            psi.ArgumentList.Add(layout.SetupEntry);
+            what = "terminal\\setup.py --setup";
+        }
+        else
+        {
+            if (!File.Exists(layout.SetupEntry))
+            {
+                Dialogs.Message(this, "找不到 SETUP", "找不到 " + layout.SetupEntry,
+                    "Strata 目录对不对？到设置页「Strata」节里核对。", danger: true);
+                return;
+            }
+            psi.ArgumentList.Add(layout.SetupEntry);
+            what = "START-HERE.bat --setup";
+        }
+        psi.ArgumentList.Add("--setup");
+        LogS("$ 打开 SETUP（" + what + "）：按提示回答问题；关掉 SETUP 窗口后会自动重扫模型");
         try
         {
-            // 用 cmd /c call 起 bat（UseShellExecute=false 才能挂 Exited）：照旧弹独立控制台窗，
-            // 窗口关闭（cmd 退出）即视为 SETUP 结束 → 回到 UI 线程重扫一次
-            var psi = new ProcessStartInfo("cmd.exe")
-            {
-                WorkingDirectory = s.Root,
-                UseShellExecute = false,
-                CreateNoWindow = false,
-            };
-            psi.ArgumentList.Add("/c");
-            psi.ArgumentList.Add("call");
-            psi.ArgumentList.Add(bat);
-            psi.ArgumentList.Add("--setup");
             var p = Process.Start(psi);
             if (p is not null)
             {

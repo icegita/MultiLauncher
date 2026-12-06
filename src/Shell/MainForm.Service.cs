@@ -360,24 +360,28 @@ public partial class MainForm
             }
             catch { /* 这一行只是交代，读不动不影响启动 */ }
         }
-        var python = Path.Combine(s.Root, ".venv", "Scripts", "python.exe");
-        if (!File.Exists(python))
+        // 2026-11-24（DEC-229）：路径按布局解析 —— 0.2.16 起源码在 terminal\ 下（server.py 在 terminal\serve\），
+        // 旧布局仍在根目录；python 认根 .venv 与 terminal\.venv 两处。候选都报给用户，别只报一个。
+        var layout = StrataLayout.Resolve(s.Root);
+        var python = layout.Python;
+        if (python.Length == 0)
         {
-            error = "找不到 " + python + "\n\n请先双击一次 START-HERE.bat 把环境建好。";
+            error = "找不到 Python 环境：\n  " + string.Join("\n  ", StrataLayout.PythonCandidates(s.Root))
+                + "\n\n请先双击一次 START-HERE.bat 把环境建好（0.2.16 起也可跑 terminal\\setup.py）。";
             _strataFailed = true;
             return false;
         }
-        var server = Path.Combine(s.Root, "serve", "server.py");
+        var server = layout.ServerScript;
         if (!File.Exists(server))
         {
-            error = "找不到 " + server;
+            error = "找不到 server.py：\n  " + string.Join("\n  ", StrataLayout.ServerCandidates(s.Root));
             _strataFailed = true;
             return false;
         }
 
         var psi = new ProcessStartInfo(python)
         {
-            WorkingDirectory = s.Root,
+            WorkingDirectory = layout.ServiceWorkingDir,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,

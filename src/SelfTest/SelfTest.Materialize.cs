@@ -227,7 +227,7 @@ internal static partial class SelfTest
             Check("非法 spec-min-p 被拒", Rejects(new Settings { Root = root, Model = target.Tag, SpecMinP = "2" }, "spec-min-p"));
             Check("非法端口越界被拒", Rejects(new Settings { Root = root, Model = target.Tag, Port = "70000" }, "端口"));
             Check("模型不存在被拒", Rejects(new Settings { Root = root, Model = "no-such-model" }, "找不到"));
-            Check("非法思考深度被拒", Rejects(new Settings { Root = root, Model = target.Tag, ReasoningEffort = "ultra" }, "思考深度"));
+            Check("非法思考深度被拒", Rejects(new Settings { Root = root, Model = target.Tag, ReasoningEffort = "ultra" }, "思考"));
             if (!baseHasVision)
                 Check("模型无视觉块时开启视觉被拒", Rejects(new Settings { Root = root, Model = target.Tag, Vision = "gpu" }, "视觉"));
 
@@ -336,6 +336,195 @@ internal static partial class SelfTest
                 && !MainForm.TryParseReady("", out _));
 
             ExtraOverlayChecks();
+            Qwen4LoopChecks();
+            Qwen4LoopSaveChecks();
+    }
+
+    /// <summary>DEC-236：Qwen4 Loop（2 steps）三态 —— 只认 qwen4 两件、默认跟随模板、on/off 只改产物不碰家底。
+    /// 全部喂样本、只碰 data\tmp 的临时文件，不读写他的真配置。</summary>
+    internal static void Qwen4LoopChecks()
+    {
+        // 1. tag 判定：两件 qwen4 出面，别族一律不出面；大小写不敏感。
+        Check("DEC-236① Loop 开关只 qwen4 两件出面（别族不出面，大小写不敏感）",
+            MainForm.IsQwen4LoopModel("qwen4-35b-a3b-balanced")
+            && MainForm.IsQwen4LoopModel("QWEN4-35B-A3B-UD-Q4_K_XL")
+            && !MainForm.IsQwen4LoopModel("iq3_s")
+            && !MainForm.IsQwen4LoopModel("swift-iq3_xxs")
+            && !MainForm.IsQwen4LoopModel("qwen4-35b-a3b"));
+
+        // 2. 三态映射 + 亮灭：显式 on/off 照值，空档读模板。
+        Check("DEC-236② 开关两态 → 配置三态（拨一次就明确覆盖，不留含糊）",
+            MainForm.Qwen4LoopModeFromSwitch(true) == "on" && MainForm.Qwen4LoopModeFromSwitch(false) == "off");
+
+        var md = MainForm.Scratch("selftest-qwen4-loop-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(md);
+        Directory.CreateDirectory(Path.Combine(md, "Strata-data")); // FindDataDir 要有落点，⑥ 才能推出 Loop 路径
+        const string tag = "qwen4-35b-a3b-balanced";
+        const string loopPath = "D:\\Strata-data\\models\\qwen4-35b-a3b\\Qwen4-35B-A3B-Loop.safetensors";
+        // 模板：有 qwen4_loop 键（= 他实测加过键的那份形状），另一份没有 —— 两种都测。
+        var tplWith = "{\"model_name\":\"q4\",\"qwen4_loop\":" + System.Text.Json.JsonSerializer.Serialize(loopPath)
+            + ",\"args\":[\"--model\",\"m.strata\",\"--ple-gguf\",\"p.gguf\",\"--max-context\",\"262144\",\"--spec\",\"4\"]}";
+        var tplWithout = "{\"model_name\":\"q4\",\"args\":[\"--model\",\"m.strata\",\"--ple-gguf\",\"p.gguf\",\"--max-context\",\"262144\",\"--spec\",\"4\"]}";
+        File.WriteAllText(Path.Combine(md, "strata-" + tag + ".json"), tplWith);
+        File.WriteAllText(Path.Combine(md, "strata-qwen4-35b-a3b-ud-q4_k_xl.json"), tplWithout);
+        // 别族样本（DEC-237⑥：两族值域不串）
+        File.WriteAllText(Path.Combine(md, "strata-q4-effort-other.json"), tplWithout);
+        Settings Sample(string m, string model = tag) => new()
+        {
+            Root = md, Model = model, Port = "8080", Host = "127.0.0.1", Context = "262144",
+            Spec = "4", SpecMinP = "0.5", ExpertCache = "auto", Prefill = "auto",
+            Vision = "none", VramReserveMib = "700", Qwen4Loop = m,
+        };
+        bool Effective(Settings s, out JsonObject? node)
+        {
+            node = null;
+            if (!MainForm.BuildEffectiveConfig(s, out var eff, out _)) return false;
+            node = JsonNode.Parse(File.ReadAllText(eff)) as JsonObject;
+            return node is not null;
+        }
+        try
+        {
+            Check("DEC-236③ 空档跟随模板：模板有 qwen4_loop → 开关亮、产物带着键（壳不夺权）",
+                MainForm.Qwen4LoopCheckedFor(Sample("")) && Effective(Sample(""), out var follow)
+                && follow!["qwen4_loop"]?.GetValue<string>() == loopPath);
+            Check("DEC-236④ 空档跟随模板：模板没键 → 开关灭、产物也不写（不凭空给别族加 Loop）",
+                !MainForm.Qwen4LoopCheckedFor(Sample("", "qwen4-35b-a3b-ud-q4_k_xl"))
+                && Effective(Sample("", "qwen4-35b-a3b-ud-q4_k_xl"), out var noKey)
+                && noKey!["qwen4_loop"] is null);
+            Check("DEC-236⑤ 显式 off：即使模板有键也从产物删掉（模板那份一字没动）",
+                !MainForm.Qwen4LoopCheckedFor(Sample("off")) && Effective(Sample("off"), out var off)
+                && off!["qwen4_loop"] is null
+                && File.ReadAllText(Path.Combine(md, "strata-" + tag + ".json")).Contains("qwen4_loop"));
+            Check("DEC-236⑥ 显式 on：模板没键也补上（按 SETUP 标准落点推路径）",
+                MainForm.Qwen4LoopCheckedFor(Sample("on", "qwen4-35b-a3b-ud-q4_k_xl"))
+                && Effective(Sample("on", "qwen4-35b-a3b-ud-q4_k_xl"), out var on)
+                && (on!["qwen4_loop"]?.GetValue<string>() ?? "").Contains("Qwen4-35B-A3B-Loop.safetensors"));
+            Check("DEC-236⑦ 别族（iq3_s）即使三态写 on 也不碰 Loop（开关不出面、物化不加键）",
+                !MainForm.IsQwen4LoopModel("iq3_s") && MainForm.Qwen4LoopPathInTemplate(Sample("on", "iq3_s")).Length == 0);
+            Check("DEC-236⑧ 三态大小写/空格容错：On / OFF 照认",
+                MainForm.Qwen4LoopCheckedFor(Sample(" On "))
+                && !MainForm.Qwen4LoopCheckedFor(Sample("OFF")));
+
+            // --- DEC-237：qwen4 思考档位走顶层 effort，别族照旧 reasoning_effort ---
+            Check("DEC-237① qwen4 两件认 effort 四档（off/low/high/xhigh），别族认 reasoning_effort 四档",
+                MainForm.IsQwen4Model("qwen4-35b-a3b-balanced") && MainForm.IsQwen4Model("QWEN4-35B-A3B-UD-Q4_K_XL")
+                && !MainForm.IsQwen4Model("iq3_s"));
+            Settings Q4Eff(string level) => new()
+            {
+                Root = md, Model = tag, Port = "8080", Host = "127.0.0.1", Context = "262144",
+                Spec = "4", SpecMinP = "0.5", ExpertCache = "auto", Prefill = "auto",
+                Vision = "none", VramReserveMib = "700", ReasoningEffort = level,
+            };
+            Check("DEC-237② qwen4 填档：产物顶层 effort = 选定值，且不写 reasoning_effort（写了会压掉 effort）",
+                Effective(Q4Eff("xhigh"), out var q4High)
+                && q4High!["effort"]?.GetValue<string>() == "xhigh"
+                && q4High["reasoning_effort"] is null
+                && !(File.Exists(Path.Combine(MainForm.RunProductDir(), tag + ".shared-settings.json"))
+                     && File.ReadAllText(Path.Combine(MainForm.RunProductDir(), tag + ".shared-settings.json")).Contains("\"reasoning_effort\": \"xhigh\"")));
+            Check("DEC-237③ qwen4 填 Off：产物 effort = off（引擎翻 enable_thinking=false）",
+                Effective(Q4Eff("off"), out var q4Off) && q4Off!["effort"]?.GetValue<string>() == "off");
+            Check("DEC-237④ qwen4 留空：跟随模板（模板 effort=high 原样在产物里，不写 shared）",
+                Effective(Q4Eff(""), out var q4Blank)
+                && (q4Blank!["effort"] is null || q4Blank["effort"]!.GetValue<string>() == "high"));
+            Check("DEC-237⑤ qwen4 拒收 medium（那是别族的词，qwen4 不认）",
+                !MainForm.BuildEffectiveConfig(Q4Eff("medium"), out _, out var q4Err)
+                && q4Err.Contains("思考"));
+            // 别族若选 qwen4 的词也应被拒（用样本 tag，模板已有，改 ReasoningEffort=off）
+            Check("DEC-237⑥ 别族拒收 off / xhigh（两族值域不串）",
+                !MainForm.BuildEffectiveConfig(new Settings
+                {
+                    Root = md, Model = "q4-effort-other", Port = "8080", Host = "127.0.0.1", Context = "131072",
+                    Spec = "4", SpecMinP = "0.5", ExpertCache = "auto", Prefill = "auto",
+                    Vision = "none", VramReserveMib = "700", ReasoningEffort = "xhigh",
+                }, out _, out var otherErr) && otherErr.Contains("思考"));
+        }
+        finally
+        {
+            try { File.Delete(MainForm.EffectiveConfigPath(tag)); } catch { }
+            try { File.Delete(MainForm.EffectiveConfigPath("qwen4-35b-a3b-ud-q4_k_xl")); } catch { }
+            try { Directory.Delete(md, true); } catch { }
+        }
+    }
+
+    /// <summary>DEC-238：Loop（2 步）开关并进参数表之后的手感 —— 拨了才亮「保存」、没点保存不许被顺手落盘。
+    /// 自己搭一只窗体 + 一份 data\tmp 里的临时 ini / 家底（口径同判据 14c），不读也不写他的真配置。</summary>
+    internal static void Qwen4LoopSaveChecks()
+    {
+        var md = MainForm.Scratch("selftest-qwen4-save-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(md);
+        const string tag = "qwen4-35b-a3b-ud-q4_k_xl";
+        var iniBak = MainForm.ConfigPathForTest;
+        var runBak = MainForm.RunConfigDirOverrideForTest;
+        var scratchIni = Path.Combine(md, "MultiLauncher.ini");
+        MainForm? f = null;
+        var rootBak = "";
+        try
+        {
+            // 家底只放一件 qwen4，模板不带 qwen4_loop 键（= 三态"空档"那一侧的起点）
+            File.WriteAllText(Path.Combine(md, "strata-" + tag + ".json"),
+                "{\"model_name\":\"" + tag + "\",\"args\":[]}");
+            // 自己的 ini 只留 Root：Qwen4Loop 一行都没有 = 跟随模板（不依赖他机器上那份 ini 此刻是什么值）
+            File.WriteAllText(scratchIni, "[Current]\nRoot=" + md + "\n");
+            MainForm.UseTempConfigForTest(scratchIni);
+            // 模型参数那一份（strata_models.ini）与它的备份也另给一窝：这一组要真的点两次「保存」，
+            // 落在共用那窝里会多出备份、把后面 A 组「写前备份」的判据顶红（备份名同秒加 -2/-3 后缀）。
+            var myRun = Path.Combine(md, "run");
+            Directory.CreateDirectory(myRun);
+            MainForm.UseTempRunConfigDirForTest(myRun);
+            f = new MainForm();
+            f.CreateControl();
+            rootBak = f.GetRootForTest();
+            f.SetRootForTest(md);
+            f.RefreshModelsForTest(MainForm.StrataKey);
+            f.SelectModelForTest(tag);
+
+            Check("DEC-238 用例前提：选中 qwen4 那件、开关在空档（模板没键 → 灭）、三态值是空串",
+                f.SelectedTagForTest == tag && !f.Qwen4LoopSwitchCheckedForTest
+                && f.CollectedForTest().Qwen4Loop.Length == 0,
+                $"选中={f.SelectedTagForTest} 开关亮={f.Qwen4LoopSwitchCheckedForTest} 收集=「{f.CollectedForTest().Qwen4Loop}」");
+
+            // ① 没拨过：改别的格子 → 点「保存」，Qwen4Loop 不许被顺手钉成 on/off（DEC-236 的三态保住）
+            var ctxBak = f.ContextBoxForTest;
+            f.SetContextForTest(ctxBak == "131072" ? "147456" : "131072");
+            bool litByOther = f.SaveButtonEnabledForTest;
+            bool savedOther = f.SaveParameterEditsForTest();
+            var afterOther = f.CurrentValueInIniForTest("Qwen4Loop");
+            Check("DEC-238① 没拨过 Loop：改别的格子点「保存」不会把空串钉成 on/off（三态原样留着）",
+                litByOther && savedOther && afterOther.Length == 0,
+                $"按钮亮={litByOther} 保存={savedOther} 文件里=「{afterOther}」");
+
+            // ② 拨一下：按钮立刻亮、脏判定认这一格、收集到 on（= 明确覆盖）
+            f.SetQwen4LoopForTest(true);
+            Check("DEC-238② 拨了 Loop：按钮立刻亮、脏判定认这一格（拨一次 = 明确覆盖 on）",
+                f.PendingParamEditsForTest && f.SaveButtonEnabledForTest && f.CollectedForTest().Qwen4Loop == "on",
+                $"待保存={f.PendingParamEditsForTest} 按钮亮={f.SaveButtonEnabledForTest} 收集=「{f.CollectedForTest().Qwen4Loop}」");
+
+            // ③ 拨了没点保存：切一次页把界面值收进内存（真实路径），再走一次非提交式落盘（关窗到托盘 / 设置页保存都走这条）
+            //    → 文件里必须还是空（冻结表把它按回上次提交值）。这一条才是"拨完不会自己存住"的判据。
+            f.SetModuleEnabledForTest(MainForm.LlamaKey, true);       // 只改内存；切页要求那一页启用
+            f.SwitchModuleRealForTest(MainForm.LlamaKey);
+            bool memHasOn = f.CollectedForTest().Qwen4Loop == "on";
+            f.SwitchModuleRealForTest(MainForm.StrataKey);
+            f.SaveWithoutCommitForTest();
+            var afterNonCommit = f.CurrentValueInIniForTest("Qwen4Loop");
+            Check("DEC-238③ 拨了没点保存：切页收进内存后走非提交式落盘，文件里仍是空（冻结表按回上次提交值）",
+                memHasOn && afterNonCommit.Length == 0, $"内存里有 on={memHasOn} 文件里=「{afterNonCommit}」");
+
+            // ④ 点「保存」：on 才落进 [Current]，按钮回灰（与其它参数同一条路）
+            bool savedLoop = f.SaveParameterEditsForTest();
+            var afterSave = f.CurrentValueInIniForTest("Qwen4Loop");
+            Check("DEC-238④ 点「保存」：on 才写进 [Current]，按钮回灰（拨动与其它参数同一条路）",
+                savedLoop && afterSave == "on" && !f.SaveButtonEnabledForTest,
+                $"保存={savedLoop} 文件里=「{afterSave}」按钮亮={f.SaveButtonEnabledForTest}");
+        }
+        finally
+        {
+            MainForm.UseTempConfigForTest(iniBak);
+            MainForm.UseTempRunConfigDirForTest(runBak);
+            if (f is not null && rootBak.Length > 0) f.SetRootForTest(rootBak);
+            try { f?.Dispose(); } catch { /* 释放失败不影响结论 */ }
+            try { Directory.Delete(md, true); } catch { /* 清不掉不影响结论 */ }
+        }
     }
 
     /// <summary>C（2026-10-22，方案 §8 第 1 批）：手加键覆盖层的读取与合并 —— 判据 1~3。
@@ -506,7 +695,8 @@ internal static partial class SelfTest
                     Check("C 判据5b 日志：被忽略的 --spec 有一行点名（说了是界面接管、也点了那一份文件）",
                         notes.Any(l => l.Contains("--spec") && l.Contains("界面接管") && l.Contains(MainForm.ModelParamsFileName)),
                         string.Join(" ⏎ ", notes));
-                    int wired = CodeHitsBetween("MainForm.Service.cs", "bool matOk = BuildEffectiveConfig", "var python = Path.Combine", "LogS(n)");
+                    // 结束锚点跟 DEC-229 换：启动那一趟的 python 路径改由 StrataLayout 解析（原来是 Path.Combine 一行）
+                    int wired = CodeHitsBetween("MainForm.Service.cs", "bool matOk = BuildEffectiveConfig", "var layout = StrataLayout.Resolve", "LogS(n)");
                     Check("C 判据5c 那一批话真被送进日志（启动那一趟逐条 LogS；-1 = 源码不在旁边）",
                         wired is 1 or -1, "hits=" + wired);
                 }

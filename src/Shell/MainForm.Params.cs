@@ -66,6 +66,10 @@ public partial class MainForm
         var (seg, segDetail) = ActiveView.SaveSectionEdits();
         if (seg == SegWrite.Failed) return false;   // 段没写成：按钮保持亮，别让"没落盘"看起来像"已保存"
         bool wroteSeg = seg == SegWrite.Wrote;
+        // DEC-238：这一趟已经把 on/off 收进 _config.Current（CollectSettings 在 touched 为真时才会写），
+        // 收口后 Loop 那格回到"没拨过"——值已经是显式的了，不必再强写；必须放在算基线**之前**，
+        // 否则基线按"拨过"算、紧接着的 CollectSettings 回空串，按钮会莫名亮着。
+        _qwen4LoopTouched = false;
         MarkParamsSaved();      // 收口即新基线：「保存」按钮回灰（DEC-074）
         // DEC-110①：这一行走的是**激活模块那一页**的通道。以前用默认 launcher = 三页都显示，
         // 而"保存"只写当前页那一份（Strata 写 strata_models.ini 里该模型那段（DEC-210）、llama 写它自己那段、Ninfer 写它的 args），
@@ -166,6 +170,10 @@ public partial class MainForm
         new(nameof(Settings.ArenaPinGib), "arena pin (GiB)", ParamHome.Launcher, s => s.ArenaPinGib, (s, v) => s.ArenaPinGib = v),
         new(nameof(Settings.HeadLate), "STRATA_HEAD_LATE", ParamHome.Launcher, s => Bool01(s.HeadLate), (s, v) => s.HeadLate = v == "1", Show: BoolWord),
         new(nameof(Settings.Parallel), "并发数", ParamHome.Launcher, s => s.Parallel, (s, v) => s.Parallel = v),
+        // DEC-238：Loop（2 步）三态。进这张表 = 拨过才算改动（点亮「保存」）、没保存不许被顺手落盘（冻结表）；
+        // 值仍是 on/off/空三态，空 = 跟随模板（DEC-236 的口径不变，CollectSettings 只在真拨过时才写 on/off）。
+        new(nameof(Settings.Qwen4Loop), "Loop（2 步）", ParamHome.Launcher, s => s.Qwen4Loop, (s, v) => s.Qwen4Loop = v,
+            Show: v => v.Equals("on", StringComparison.OrdinalIgnoreCase) ? "开" : "关"),
         // —— 高级区：llama 一套（家底都在段里）——
         new(nameof(Settings.LlamaTemperature), "temperature", ParamHome.LlamaSection, s => s.LlamaTemperature, (s, v) => s.LlamaTemperature = v),
         new(nameof(Settings.LlamaTopP), "top-p", ParamHome.LlamaSection, s => s.LlamaTopP, (s, v) => s.LlamaTopP = v),

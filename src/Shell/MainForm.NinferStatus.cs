@@ -40,6 +40,31 @@ public partial class MainForm
         return null;
     }
 
+    /// <summary>缓存那一半只有一个家：老引擎给 `reused_prompt_tokens_total`，新一代只给 `prefix_cache_hit_tokens_total`
+    ///（2026-11-26 本机实跑引擎实测：只有一后者）。按序取、都取不到 = 短横 —— 字段清单不写死，
+    /// 口径同 `设计-ninfer双框架接入.md` §4 那条「两侧同一套算法、取不到就短横」。</summary>
+    internal static double? NinferReusedCounter(string text)
+        => MetricValue(text, "ninfer:reused_prompt_tokens_total")
+           ?? MetricValue(text, "ninfer:prefix_cache_hit_tokens_total");
+
+    /// <summary>两拍读数 → 状态栏那一份包（与 llama 页同一纯函数形状，自检直接喂数）。
+    /// **缓存命中的分母 = 两半之和**：这一族计数器里 `llamacpp:prompt_tokens_total` 与 llama.cpp router 同口径 =
+    /// 「excluding cached」，只数真读进去那一半；缓存那一半在单独那枚计数器里 —— 拿缓存半除真读半，
+    /// 实跑就是 1,246% 这种破百的数（2026-11-26 他截图点名；llama 页 DEC-148 早修过同一处，ninfer 这页漏了）。
+    /// 输入总量同样两半都算，否则把「输入」报小。</summary>
+    internal static StatPack NinferMetricsPack(double? pt, double? ps, double? dt, double? ds,
+        double? prefillNow, double? decodeNow, double accepted, double offered, double? deferred, double? reused)
+    {
+        double? tokIn = pt is null && reused is null ? null : (pt ?? 0) + (reused ?? 0);
+        return new StatPack(
+            Rate(pt, (ps ?? 0) * 1000), prefillNow,
+            Rate(dt, (ds ?? 0) * 1000), decodeNow,
+            offered > 0 ? accepted / offered * 100 : null,
+            deferred,
+            tokIn is > 0 && reused is >= 0 ? reused!.Value * 100 / tokIn!.Value : null,
+            tokIn, dt, null, null, null);
+    }
+
     /// <summary>三档的取数（累计平均 + 当前档由差分；MTP/投机只要累计）。**绝不自动发验活请求** ——
     /// 8 token 的探活会把 prefill 14.9 tok/s 这种统计垃圾写进日志，并污染累计计数（§4 实测表）。</summary>
     async Task PollNinferStats()
@@ -64,14 +89,10 @@ public partial class MainForm
             if (pt is not null && ps is not null) { _ninferPrevPromptTok = pt; _ninferPrevPromptSec = ps; }
             if (dt is not null && ds is not null) { _ninferPrevDecTok = dt; _ninferPrevDecSec = ds; }
             _ninferAccepted = acc ?? 0; _ninferOffered = off ?? 0;
-            var reused = MetricValue(text, "ninfer:reused_prompt_tokens_total");   // WSL 那一代没这项 = 短横
-            _ninferPack = new StatPack(
-                Rate(pt, (ps ?? 0) * 1000), prefillNow,
-                Rate(dt, (ds ?? 0) * 1000), decodeNow,
-                _ninferOffered > 0 ? _ninferAccepted / _ninferOffered * 100 : null,
-                MetricValue(text, "ninfer:requests_deferred"),                      // 本机侧没这项 = 短横
-                pt is > 0 && reused is >= 0 ? reused!.Value * 100 / pt!.Value : null,
-                pt, dt, null, null, null);
+            _ninferPack = NinferMetricsPack(pt, ps, dt, ds, prefillNow, decodeNow,
+                _ninferAccepted, _ninferOffered,
+                MetricValue(text, "ninfer:requests_deferred"),   // 本机侧没这项 = 短横
+                NinferReusedCounter(text));
         }
         catch { /* 连不上 = 不动旧数，由下一拍或停止流程清 */ }
         RefreshStatusBar();

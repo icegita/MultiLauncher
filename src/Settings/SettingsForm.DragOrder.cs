@@ -387,7 +387,8 @@ internal sealed partial class SettingsForm : Form
     {
         var page = NewPage();
         GroupTitle(page, "路径");
-        ValueRow(page, "Strata 目录", "含 .venv / serve / strata-*.json", _s.Root, v => _s.Root = v, pb: PathBtn.PickFolder);
+        // DEC-229：0.2.16 起源码搬进 terminal\（serve 在 terminal\serve），.venv 与 strata-*.json 仍在根 —— 两种形状都说得通
+        ValueRow(page, "Strata 目录", "含 .venv / strata-*.json，以及 serve 或 terminal\\serve", _s.Root, v => _s.Root = v, pb: PathBtn.PickFolder);
         ValueRow(page, "模型配置目录", "引擎实际读取的配置目录（每次启动前重建；Strata 目录本身只读）："
             + MainForm.DisplayDataPath(MainForm.RealRunConfigDir()),
             MainForm.EffectiveConfigDir(), _ => { }, pb: PathBtn.OpenFolder);
@@ -403,6 +404,11 @@ internal sealed partial class SettingsForm : Form
         var (vSrc0, vEng0) = _main.VersionsForSettings();
         _lblVerLocal = AboutRow(page, "版本", $"源码 {vSrc0} · 引擎 {vEng0}",
             openText: "更新…", onOpen: () => _main.OpenUpdateWindow("strata", this));
+        // DEC-232：引擎以前只能跟着源码一起升 —— 源码已是最新、引擎却落后/丢了/上次同步没成功时，界面上没处点。
+        // 这一行 = 官方 `setup.py --update`（UPDATE.bat 那一头：只动引擎与依赖，**不动源码**、不起模型）。
+        // 与升级链里那枚「同时更新引擎」是两个入口、同一条路（那一枚管"升级源码时顺带"，这一枚管"只升引擎"）。
+        ButtonRow(page, "引擎更新", "只更新引擎与依赖，不动源码。与官方 UPDATE.bat 同一条路。",
+            "更新…", () => _main.UpdateEngineOnly(this));
         _btnRollback = ButtonRow(page, "回退到备份", "源码 + 引擎的整份快照，每次升级前自动存一份。",
             "回退…", () => _main.Rollback());
         // DEC-055：Strata 自带的那份 ggml/llama（原来挂在关于页）归到 Strata 节。

@@ -4,7 +4,7 @@ namespace MultiLauncher;
 // 纪律：壳不改 Strata 项目里的任何文件；可调项在启动时物化成一份自己的运行配置（见 MainForm.Models.cs）。
 public class Settings
 {
-    public string Root { get; set; } = @"D:\Strata";        // Strata 目录（含 .venv / serve / strata-*.json；2026-10-02 起改名去版本号）
+    public string Root { get; set; } = @"D:\Strata";        // Strata 目录（含 .venv / strata-*.json；0.2.16 起源码在 terminal\ 下；2026-10-02 起改名去版本号）
     public string StrataUpdateUrl { get; set; } = "https://github.com/Niko1221/Strata";
                                                              // DEC-110④：Strata 那条更新链的上游仓库（网页或 api 地址都吃）。
                                                              // 以前写死在代码里；留空或认不出 owner/repo = 回落到默认那一头（不许因为改坏这格就没法检查）
@@ -29,6 +29,11 @@ public class Settings
     public string VramReserveMib { get; set; } = "700";      // --vram-reserve-mib
     public string ArenaPinGib { get; set; } = "";            // STRATA_ARENA_PIN_GIB；留空 = 沿用配置里的值（不覆盖），填值才写入
     public bool HeadLate { get; set; } = false;              // STRATA_HEAD_LATE（回旧加载位置，仅 A/B 用）
+    // Qwen4 Loop（2 steps）：只 qwen4-35b-a3b-balanced / -ud-q4_k_xl 两件出面。三态字符串（DEC-236）：
+    // 空 = 跟随模板（模板有 qwen4_loop 就带、没有就不带）；on = 强制写 qwen4_loop；off = 强制删该键。
+    // 只落 [Current]、不进 17 格（那 17 格有 Length==17 硬断言）；物化写产物、不碰 D:\Strata 家底。
+    // 值不用 bool 是留出"跟随模板"这一档 —— 他实测两份配置都加了 qwen4_loop，默认就照模板走、不被壳盖掉。
+    public string Qwen4Loop { get; set; } = "";
     public string Parallel { get; set; } = "1";              // Strata 的并发请求数（0.1.66 起）：配置的 parallel，服务端翻成引擎的 --batch N；1 = 一次一条，单卡不拆层最多 8；留空 = 不写
     public string ExtraArgs { get; set; } = "";              // 原样追加到 Strata 引擎参数末尾
     public string ReasoningEffort { get; set; } = "";        // 共享默认思考档（2026-10-04）：none / low / medium / high；留空 = 不写（聊天页里设的照旧）。写进运行配置同名的 <tag>.shared-settings.json
@@ -169,6 +174,10 @@ public class Settings
     public string LlamaReasoningEffort { get; set; } = "";
     public string SkipVersion { get; set; } = "";            // 已跳过的远端版本
     public string LlamaSkipVersion { get; set; } = "";       // llama.cpp 各跳各的（DEC-049：与 Strata 那份互不影响）
+    // DEC-232：Strata 那条链「源码 + 引擎」两样东西，同步引擎从"必做"改成"可选"（更新窗第三行那枚勾选，默认勾上）。
+    // 落 [Current]，反射读写不必登记；它**不是设置页的字段**，所以不进 CopySettingsWindowFields 那份手写白名单
+    //（那趟是从 `_config.Current` 原地改字段，不新建对象，因此不会把这一格冲掉）。
+    public bool SyncEngineOnUpgrade { get; set; } = true;    // 升级源码时是否顺带同步引擎（false = 只覆盖源码）
 
     // ================= 本程序自更新（DEC-202，第 4 条链）=================
     // 「本程序」不是引擎后端、不进模块表，但它照样要一格更新源与一份跳过位 —— 都落 [Current]。

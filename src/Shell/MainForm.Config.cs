@@ -53,6 +53,36 @@ public partial class MainForm
 
     // 思考深度（2026-10-04；DEC-076 起首项是**空白**——用户口径"留空不就行了"）：空白 = 留空（不写共享设置文件）
     string ReasoningValue() => _cboReasoning.Selected?.Tag as string ?? "";
+
+    /// <summary>DEC-237：思考档位按当前模型换表。qwen4 两件走它自己的 effort 表（off/low/high/xhigh，high = 模型默认），
+    /// 别族照旧 none/low/medium/high 写 reasoning_effort。首项空白 = 跟随模板、不写键（DEC-076 口径不变）。</summary>
+    void SetReasoningItemsFor(string tag)
+    {
+        var items = IsQwen4Model(tag)
+            ? new[]
+            {
+                new DarkItem { Text = "", Tag = "" },
+                new DarkItem { Text = "Off", Tag = "off" },
+                new DarkItem { Text = "Low", Tag = "low" },
+                new DarkItem { Text = "High", Tag = "high" },
+                new DarkItem { Text = "X-High", Tag = "xhigh" },
+            }
+            : new[]
+            {
+                new DarkItem { Text = "", Tag = "" },
+                new DarkItem { Text = "none", Tag = "none" },
+                new DarkItem { Text = "low", Tag = "low" },
+                new DarkItem { Text = "medium", Tag = "medium" },
+                new DarkItem { Text = "high", Tag = "high" },
+            };
+        if (_cboReasoning.Items.Select(i => i.Tag).SequenceEqual(items.Select(i => i.Tag))) return;  // 同表不重建
+        _cboReasoning.SetItems(items);
+        Tip.Set(_cboReasoning, IsQwen4Model(tag)
+            ? "Qwen4 思考档：Off / Low / High / X-High（High = 模型自己的默认值），写进运行配置的顶层 effort 键；"
+              + "留空 = 跟随模板（SETUP 写的 effort，默认 High）。Off = 关闭思考（enable_thinking=false）"
+            : "共享默认思考档（聊天页 Thinking 同款）：none / low / medium / high；留空 = 不写（聊天页里设的照旧）。"
+              + "填了 = 每次启动服务时按这里写入 <tag>.shared-settings.json");
+    }
     void SetReasoning(string v) => SelectWithFallback(_cboReasoning, v);
 
     // 思考深度（llama.cpp，DEC-076）：合并 ini 的 reasoning-effort，改用下拉（空白 = 留空/不覆盖你 ini 的值）
@@ -76,6 +106,11 @@ public partial class MainForm
         sel.SelectByTag(v);
     }
 
+    // DEC-238：Loop 那枚开关"人拨过没有"。只有真拨过才把 on/off 收进 Settings；
+    // 没拨过就保持原值（空 = 跟随模板），点「保存」不会被别的格子的落盘顺手钉成 on/off。
+    // 置位在 CheckedChanged（_applying 期间推视图不算），复位只在 ApplySettings 与「保存」成功那一趟。
+    bool _qwen4LoopTouched;
+
     // 界面 -> Settings（B 段：卡2 通用行是"激活模块的视图"——只收集当前激活模块那一侧；
     // Strata 高级区与 llama 高级区各是独立控件，永远收集）
     Settings CollectSettings()
@@ -98,6 +133,11 @@ public partial class MainForm
         s.ArenaPinGib = _txtArenaPin.Text.Trim();
         s.Parallel = _txtParallel.Text.Trim();
         s.HeadLate = _swHeadLate.Checked;
+        // DEC-236：Loop 三态。只当前选中的是 qwen4 两件时收这一格 —— 别族不出面，别把它们的 Qwen4Loop 写没了。
+        // DEC-238：再加一道"人拨过没有"——没拨过就不覆盖，空串（跟随模板）能原样留着；
+        // 拨过才落 on/off，于是「保存」按钮认得出这一格、关窗也会把它列进「写进去 / 丢弃」。
+        if (_qwen4LoopTouched && IsQwen4LoopModel(SelectedTag()))
+            s.Qwen4Loop = Qwen4LoopModeFromSwitch(_swQwen4Loop.Checked);
         s.ReasoningEffort = ReasoningValue();
         // —— llama.cpp 侧（独立控件）——
         s.LlamaInternalPort = _txtPortLlama.Text.Trim();   // llama 页参数卡首行「监听端口」（2026-10-02 从设置页挪出、2026-10-04 DEC-074 从卡1 并入卡2，即时字段）
@@ -142,6 +182,9 @@ public partial class MainForm
     void ApplySettings(Settings s, bool commitBaseline = true)
     {
         _applying = true;
+        // DEC-238：推视图 = 一次全新呈现，Loop 那格回到"没拨过"（之后没再拨就不覆盖 Qwen4Loop 的三态值）。
+        // 只在这里和「保存」成功那一趟复位 —— MarkParamsSaved 还会被模式条那条路调用，那里复位会把没保存的拨动悄悄吞掉。
+        _qwen4LoopTouched = false;
         _routeModeStrata = s.WakeOnRequest;
         _routeModeLlama = s.LlamaRouteMode;
         RefreshModeLabel();
@@ -156,11 +199,13 @@ public partial class MainForm
         _txtExpertCache.Text = s.ExpertCache;
         _txtPrefill.Text = s.Prefill;
         SetVision(s.Vision);
+        SetReasoningItemsFor(s.Model);        // DEC-237：先按模型换表，再选值（换表会清空当前选中）
         SetReasoning(s.ReasoningEffort);
         _txtVramReserve.Text = s.VramReserveMib;
         _txtArenaPin.Text = s.ArenaPinGib;
         _txtParallel.Text = s.Parallel;
         _swHeadLate.Checked = s.HeadLate;
+        _swQwen4Loop.Checked = Qwen4LoopCheckedFor(s);       // DEC-236：空档 = 读模板有没有 qwen4_loop 决定亮灭
         // —— llama.cpp 侧（独立控件）——
         _txtPortLlama.Text = s.LlamaInternalPort;
         _txtTemperature.Text = s.LlamaTemperature;

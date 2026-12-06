@@ -1,7 +1,10 @@
+using System.Text;
+
 namespace MultiLauncher;
 
-// 用例 0 + ⑤ + 0b：两个后端的只读数据 —— 模型扫描与估算大小、llama.cpp 的 ini 解析与版本、
-// 分片模型把兄弟块一起数、KV 公式对着 DEC-007 四个实测值复算。要真件（某几段没有 gguf 就自己跳过）。
+// 用例 0 + ⑤ + ⑥ + 0b：两个后端的只读数据 —— 模型扫描与估算大小、llama.cpp 的 ini 解析与版本、
+// 分片模型把兄弟块一起数、.strata 档（Qwen4 那族）的就绪判定与大小估算、KV 公式对着 DEC-007 四个实测值复算。
+// 要真件（某几段没有 gguf 就自己跳过）；⑥ 那一段自带临时目录夹具，不依赖真件。
 // 2026-10-15 从 RunBody 整体搬出（块内一行未改；跨块的 models/target/localVersion 见 SelfTest.State.cs）。
 internal static partial class SelfTest
 {
@@ -63,24 +66,124 @@ internal static partial class SelfTest
                     ModelSize.ModelBytes(new[] { first, Path.Combine(shardDir, "m-00002-of-00003.gguf") }) == 6000);
                 Check("⑤ 非分片文件名原样返回（不去凑兄弟）",
                     ModelSize.ModelBytes(new[] { Path.Combine(shardDir, "mmproj-m-F16.gguf") }) == 9);
+                // DEC-235：qwen4 的 GGUF 档 `--native trunk40.gguf`（由第一片切出）+ `--ple-gguf <第二片>`；
+                // 第二片不是"代表整套的第一块"，不许把它前面的第一片拉进来（那是老算法的 +24.7 GB 虚高）。
+                Check("⑤ 点名的不是第一块时不去凑兄弟（第二块自己就是一块，凑不出整套）",
+                    ModelSize.ModelBytes(new[] { Path.Combine(shardDir, "m-00002-of-00003.gguf") }) == 2000);
             }
             finally { try { Directory.Delete(shardDir, true); } catch { /* 临时目录删不掉不影响结论 */ } }
+            Check("DEC-234 「已下载但未配置」认变体档：目录 qwen4-35b-a3b 对得上 qwen4-35b-a3b-balanced / -ud-q4_k_xl",
+                MainForm.ModelDirCoveredByTags("qwen4-35b-a3b", new[] { "qwen4-35b-a3b-balanced", "iq3_s" })
+                && MainForm.ModelDirCoveredByTags("IQ3_S", new[] { "iq3_s" }));      // 全等那一路也不分大小写
+            Check("DEC-234 不许乱认：不相干的 tag 一条都不算（免得把真没配的目录悄悄藏起来）",
+                !MainForm.ModelDirCoveredByTags("qwen4-35b-a3b", new[] { "iq3_s", "swift-iq3_xxs" })
+                && !MainForm.ModelDirCoveredByTags("swift-IQ3_XXS", new[] { "qwen4-35b-a3b-balanced" }));
+
+            // --- ⑥（DEC-233）：.strata 档（Qwen4 那一族）的就绪判定与大小估算 ---
+            // 这份配置用 `--model <.strata>` + `--ple-gguf`，**没有** `--pack/--native`。旧判据只认后者，于是满配被标
+            // 「配置里缺 --pack/--native」= 未就绪，大小也显示为空。这里用临时目录合成六份配置，把四条就绪判据、
+            // tokenizer 回退路径与大小估算各喂一遍；GGUF 档也放一份，钉住"不能回归"。
+            var q4Dir = MainForm.Scratch("selftest-strata-q4-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                var mdl = Path.Combine(q4Dir, "models");
+                var tokDir = Path.Combine(q4Dir, "tok");
+                var noTokDir = Path.Combine(q4Dir, "tok-novocab");
+                var packDir = Path.Combine(q4Dir, "pack");
+                Directory.CreateDirectory(mdl);
+                Directory.CreateDirectory(tokDir);
+                Directory.CreateDirectory(noTokDir);
+                Directory.CreateDirectory(Path.Combine(packDir, "tokenizer"));
+                File.WriteAllBytes(Path.Combine(tokDir, "vocab.json"), new byte[16]);
+                File.WriteAllBytes(Path.Combine(noTokDir, "tokenizer.json"), new byte[16]);      // 只有 tokenizer.json，缺 vocab.json
+                File.WriteAllBytes(Path.Combine(packDir, "tokenizer", "vocab.json"), new byte[16]);
+                var strataFile = Path.Combine(mdl, "Qwen4-35B-A3B-Balanced.strata");
+                var pleFile = Path.Combine(mdl, "Qwen4-35B-A3B-PLE-Q8_0.gguf");
+                var nativeFile = Path.Combine(mdl, "gguf-native.gguf");
+                File.WriteAllBytes(strataFile, new byte[100]);
+                File.WriteAllBytes(pleFile, new byte[200]);
+                File.WriteAllBytes(nativeFile, new byte[300]);
+                Directory.CreateDirectory(Path.Combine(mdl, "tokenizer"));                        // 回退路径用
+                File.WriteAllBytes(Path.Combine(mdl, "tokenizer", "vocab.json"), new byte[16]);
+
+                void Cfg(string tag, object cfg) => File.WriteAllText(
+                    Path.Combine(q4Dir, "strata-" + tag + ".json"),
+                    System.Text.Json.JsonSerializer.Serialize(cfg), new UTF8Encoding(false));
+
+                Cfg("q4-ok", new { model_name = "q4-ok", tokenizer = tokDir, arch = "qwen4exp_q4_lite",
+                    args = new[] { "--model", strataFile, "--ple-gguf", pleFile, "--max-ctx", "262144", "--kv", "int8" } });
+                Cfg("q4-nomodel", new { model_name = "q4-nomodel", tokenizer = tokDir,
+                    args = new[] { "--model", Path.Combine(mdl, "nope.strata"), "--ple-gguf", pleFile } });
+                Cfg("q4-nople", new { model_name = "q4-nople", tokenizer = tokDir,
+                    args = new[] { "--model", strataFile, "--ple-gguf", Path.Combine(mdl, "nope.gguf") } });
+                Cfg("q4-notok", new { model_name = "q4-notok", tokenizer = noTokDir,
+                    args = new[] { "--model", strataFile, "--ple-gguf", pleFile } });
+                Cfg("q4-fallback", new { model_name = "q4-fallback",          // 没有 tokenizer 字段 → --model 同目录的 tokenizer\
+                    args = new[] { "--model", strataFile, "--ple-gguf", pleFile } });
+                Cfg("gguf-ok", new { model_name = "gguf-ok",
+                    args = new[] { "--pack", packDir, "--native", nativeFile } });
+
+                var q4 = MainForm.ScanModels(q4Dir);
+                ModelEntry? One(string tag) => q4.Find(m => string.Equals(m.Tag, tag, StringComparison.OrdinalIgnoreCase));
+                var ok = One("q4-ok");
+                Check("DEC-233 .strata 档满配（--model 与 --ple-gguf 都在、tokenizer 有 vocab.json）判就绪",
+                    ok is { Ready: true } && ok.Note.Length == 0, $"ready={ok?.Ready} note={ok?.Note}");
+                var noModel = One("q4-nomodel");
+                Check("DEC-233 .strata 档 --model 指向的文件不存在：未就绪，note 点名 .strata 模型文件",
+                    noModel is { Ready: false } && noModel.Note.Contains(".strata", StringComparison.Ordinal),
+                    $"ready={noModel?.Ready} note={noModel?.Note}");
+                var noPle = One("q4-nople");
+                Check("DEC-233 .strata 档 --ple-gguf 指向的文件不存在：未就绪，note 点名 --ple-gguf",
+                    noPle is { Ready: false } && noPle.Note.Contains("--ple-gguf", StringComparison.Ordinal),
+                    $"ready={noPle?.Ready} note={noPle?.Note}");
+                var noTok = One("q4-notok");
+                Check("DEC-233 .strata 档 tokenizer 目录里没有 vocab.json：未就绪，note 点名 vocab.json",
+                    noTok is { Ready: false } && noTok.Note.Contains("vocab.json", StringComparison.Ordinal),
+                    $"ready={noTok?.Ready} note={noTok?.Note}");
+                var fallback = One("q4-fallback");
+                Check("DEC-233 .strata 档 config 没有 tokenizer 字段时回退到 --model 同目录的 tokenizer\\",
+                    fallback is { Ready: true }, $"ready={fallback?.Ready} note={fallback?.Note}");
+                var ggufOk = One("gguf-ok");
+                Check("DEC-233 GGUF 档仍走 --pack/--native（判定没有回归）",
+                    ggufOk is { Ready: true }, $"ready={ggufOk?.Ready} note={ggufOk?.Note}");
+                long wantBytes = ModelSize.TotalBytes(ModelSize.ModelBytes(new[] { strataFile, pleFile }), 0, 0);
+                Check("DEC-233 .strata 档的大小估算把 --model 与 --ple-gguf 都算进模型体积（不再为空）",
+                    ok is not null && ok.SizeText == "~" + ModelSize.Format(wantBytes),
+                    $"实得 {ok?.SizeText}，应为 ~{ModelSize.Format(wantBytes)}");
+            }
+            finally { try { Directory.Delete(q4Dir, true); } catch { /* 临时目录删不掉不影响结论 */ } }
+
             W("⑤ 两个 Strata 模型的估算：" + string.Join(" / ", models.Where(m => m.SizeText.Length > 0).Select(m => m.Tag + "=" + m.SizeText)));
 
-            // --- 用例 0b：KV 公式对着 DEC-007 的四个 llama.cpp 实测值复算（要求误差 0；要真件 + 真 gguf） ---
-            var entries = LlamaIni.ReadModels(routerLive);
-            if (haveLive)
-            foreach (var (name, want) in new (string, long)[]
-                     { ("OvisOCR2-BF16", 768), ("MiniCPM5-2B-F16", 5376), ("Qwen3.8-27B-GSQ-IQ3_S", 8704), ("Qwen3.6-35B-A3B-UD-Q6_K_XL", 1360) })
+            // --- 用例 0b：KV 公式对着 DEC-007 的四个 llama.cpp 实测值复算（要求误差 0） ---
+            // DEC-234（2026-12-05）：这四条原来读他 ini 里点名的真 gguf —— 他把 OvisOCR2 / Qwen3.6-35B 删掉换成
+            // OvisOCR3 / Qwen3.8 之后，两条变成「ini 里没有这一节」常红（dev 那份老种子又是「文件不在 → -1 MiB」）。
+            // 判据要守的是**公式**（每元素字节 / 混合注意力的 KV 头展开），不是"他机器上恰好留着哪几份模型"——
+            // 改成合成一只只带元数据、没有张量的 GGUF 喂进去（尺寸与算 KV 要的那几项严格按四个实测样本的形状），
+            // 哪个机器上都跑得出同一组数。
+            var kvDir = MainForm.Scratch("selftest-dec007-" + Guid.NewGuid().ToString("N")[..8]);
+            try
             {
-                var e = entries.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
-                if (e is null) { Check("DEC-007 复算 " + name, false, "ini 里没有这一节"); continue; }
-                var g = GgufMeta.Read(e.GgufPath);
-                long ctx = long.TryParse(e.CtxSize, out var c) ? c : 0;
-                long gotMib = g is not null ? ModelSize.KvBytes(g, ctx, e.CacheTypeK, e.CacheTypeV) >> 20 : -1;
-                Check($"DEC-007 复算 {name} = {want} MiB", gotMib == want,
-                    $"实算 {gotMib} MiB (kvHeadsΣ={g?.KvHeadsTotal()} block={g?.BlockCount} ctx={ctx} {e.CacheTypeK})");
+                Directory.CreateDirectory(kvDir);
+                foreach (var (name, want, ctx, heads, kLen, vLen, ck, cv) in
+                         new (string, long, long, int, int, int, string, string)[]
+                         {
+                             ("OvisOCR2-BF16", 768, 65536, 12, 256, 256, "f16", "f16"),
+                             ("MiniCPM5-2B-F16", 5376, 131072, 84, 128, 128, "f16", "f16"),
+                             ("Qwen3.8-27B-GSQ-IQ3_S", 8704, 262144, 64, 256, 256, "q8_0", "q8_0"),
+                             ("Qwen3.6-35B-A3B-UD-Q6_K_XL", 1360, 131072, 20, 256, 256, "q8_0", "q8_0"),
+                         })
+                {
+                    var pg = Path.Combine(kvDir, name + ".gguf");
+                    File.WriteAllBytes(pg, SyntheticGguf("q4t", 1, heads, kLen, vLen));
+                    var g = GgufMeta.Read(pg);
+                    long gotMib = g is not null ? ModelSize.KvBytes(g, ctx, ck, cv) >> 20 : -1;
+                    Check($"DEC-007 复算 {name} = {want} MiB（合成 GGUF：kvHeadsΣ={heads} kLen={kLen} vLen={vLen} ctx={ctx} {ck}）",
+                        gotMib == want,
+                        $"实算 {gotMib} MiB (kvHeadsΣ={g?.KvHeadsTotal()} block={g?.BlockCount} ctx={ctx} {ck})");
+                }
             }
+            finally { try { Directory.Delete(kvDir, true); } catch { /* 临时目录删不掉不影响结论 */ } }
             var llamaVer = LlamaIni.DirVersion(def.LlamaDir);
             W("llama.cpp 版本: " + llamaVer + "  (目录 " + def.LlamaDir + ")");
             Check("从 llama.cpp 目录名取到 build 号", llamaVer.StartsWith('b'), llamaVer);
@@ -118,5 +221,29 @@ internal static partial class SelfTest
               (meta is null && GgufMeta.LastError.Length > 0 ? "  ERR=" + GgufMeta.LastError : ""));
             Check("读到 GGUF 元数据（算 KV 用）", meta is not null && meta.KvHeadsTotal() > 0 && meta.KeyLength > 0 && meta.ValueLength > 0);
 
+    }
+
+    /// <summary>合成一只**只带元数据、没有张量**的 GGUF（v3），喂给 <see cref="GgufMeta.Read"/>。
+    /// DEC-234：KV 公式那四条复算不再读他机器上的真模型文件（他把样本删了换新版，判据就只好常红），
+    /// 改成在这里按样本形状造一只头 —— 只写算 KV 要的那五项，Read 读到元数据结束就返回，不需要张量区。
+    /// 形状：block_count = 1、head_count_kv = 指定头数（标量），于是 KvHeadsTotal 正好等于头数。</summary>
+    static byte[] SyntheticGguf(string arch, int blockCount, int kvHeads, int keyLen, int valueLen)
+    {
+        using var ms = new MemoryStream();
+        void U32(uint v) => ms.Write(BitConverter.GetBytes(v));
+        void U64(ulong v) => ms.Write(BitConverter.GetBytes(v));
+        void Str(string s) { var b = Encoding.UTF8.GetBytes(s); U64((ulong)b.Length); ms.Write(b); }
+        void KvStr(string k, string v) { Str(k); U32(8); Str(v); }        // 8 = STRING
+        void KvU32(string k, int v) { Str(k); U32(4); U32((uint)v); }     // 4 = UINT32
+        ms.Write(Encoding.ASCII.GetBytes("GGUF"));
+        U32(3);                    // version
+        U64(0);                    // tensor_count
+        U64(5);                    // kv_count
+        KvStr("general.architecture", arch);
+        KvU32(arch + ".block_count", blockCount);
+        KvU32(arch + ".attention.head_count_kv", kvHeads);
+        KvU32(arch + ".attention.key_length", keyLen);
+        KvU32(arch + ".attention.value_length", valueLen);
+        return ms.ToArray();
     }
 }

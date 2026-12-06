@@ -35,7 +35,7 @@ public partial class MainForm
         {
             var tmp = Path.Combine(TempDir(), "llama-releases.json");
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* 留着也无妨 */ }
-            var python = Path.Combine(s.Root, ".venv", "Scripts", "python.exe");
+            var python = StrataLayout.FindPython(s.Root);   // DEC-229：.venv 位置按 Strata 布局解析
             string err;
             if (!Net.Download(api, tmp, python, out err))
             {
@@ -168,7 +168,7 @@ public partial class MainForm
             }
             zip = Path.Combine(TempDir(), _llamaRemoteAssetName);
             try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 覆盖不了会报在下载那步 */ }
-            var python = Path.Combine(s.Root, ".venv", "Scripts", "python.exe");
+            var python = StrataLayout.FindPython(s.Root);   // DEC-229：.venv 位置按 Strata 布局解析
             _llamaCancelWanted = false;
             ReportProgress(false, "下载 llama.cpp 包", -1);
             if (!Net.Download(_llamaRemoteAssetUrl, zip, python, out var err,

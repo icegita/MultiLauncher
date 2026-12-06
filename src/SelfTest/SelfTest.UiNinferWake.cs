@@ -673,5 +673,25 @@ internal static partial class SelfTest
                 uiForm.ClearLlamaOfferForTest();
                 Check("llama 那窗收回后回到两行", lf.LayoutTextForTest().StartsWith("[-][检查更新][-]"), lf.LayoutTextForTest());
 
+                // ============ DEC-232：引擎更新改成可选 + 单独一条入口 ============
+                // ① 那枚勾选只出在 Strata 那面（llama 换的是整包、本程序换的是自己的 exe，都没有第二样）
+                Check("DEC-232 勾选只出在 Strata 那面：「同时更新引擎」出面，llama 那窗与「本程序」都没有这档",
+                    (U().Contains("|eng=on") || U().Contains("|eng=off"))
+                    && lf.LayoutTextForTest().Contains("|eng=-")
+                    && ((IUpdatePane)uiForm.View("strata")).HasEngineOption
+                    && !((IUpdatePane)uiForm.View("llama")).HasEngineOption
+                    && !uiForm.AppPane.HasEngineOption,
+                    U() + " || " + lf.LayoutTextForTest());
+                // ② 摆位：紧贴「更新」左边、整枚落在内缩边距之内（不许压按钮、不许顶出右边距）
+                Check("DEC-232 勾选摆在「更新」左边且不顶出右边距",
+                    uf.EngineCheckGeomForTest().EndsWith("｜ok"), uf.EngineCheckGeomForTest());
+                // ③ 收尾话按"跑前版本 vs 跑后版本"实报 —— 官方那条路只在低于地板时换，不许把"没变"说成升级
+                Check("DEC-232 引擎更新收尾话四态（失败 / 从无到有 / 变了 / 没变）",
+                    MainForm.EngineUpdateResultText("0.1.45", "0.1.45", 1).Contains("没有完成")
+                    && MainForm.EngineUpdateResultText("", "0.1.66", 0) == "引擎已装好 v0.1.66"
+                    && MainForm.EngineUpdateResultText("0.1.45", "0.1.66", 0).Contains("v0.1.45 → v0.1.66")
+                    && MainForm.EngineUpdateResultText("0.1.66", "0.1.66", 0).Contains("引擎没变"),
+                    MainForm.EngineUpdateResultText("0.1.66", "0.1.66", 0));
+
     }
 }

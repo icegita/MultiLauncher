@@ -66,6 +66,7 @@ public partial class MainForm
     // （原 _swLowRam「低内存模式」开关：2026-10-04 DEC-075 整链删除）
     readonly ToggleSwitch _swKvRes = new();
     readonly ToggleSwitch _swHeadLate = new();
+    readonly ToggleSwitch _swQwen4Loop = new();              // DEC-236：仅 qwen4 两件出面，跟在 HEAD_LATE 后面
 
     // llama.cpp 高级项（DEC-079 起：这些值**住在 llama_models.ini 选中模型那一段里**，
     // 读 = 段 → `[*]`/文件头 → 引擎默认，写 = 只写变过的键；原「合并 ini 覆盖每个段」那一条已退役）

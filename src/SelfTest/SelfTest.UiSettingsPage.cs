@@ -312,11 +312,31 @@ internal static partial class SelfTest
                 }
 
                 // --- 本轮反馈：模型卡→日志卡间距与其他卡片一致（提示行空着时不占位） ---
-                var (g12c, g23c) = uiForm.CardGapsForTest();
-                var gapML = uiForm.ModelToLogGapForTest;
-                W($"模型卡→日志卡间距 = {gapML}px（card2→3 = {g23c}px；当前页={uiForm.ActiveModuleForTest} 提示行=[{uiForm.HintForTest}]）");
-                Check("模型卡→日志卡间距与其他卡片一致（无提示时）",
-                    gapML == g23c && gapML == UiTheme.S(uiForm, 12), $"model→log={gapML} card2→3={g23c}");
+                // DEC-234：这条以前直接量 `uiForm` 当下的提示行 —— 只要他机器上**有一个已下载未配置的模型目录**
+                // （2026-12-05 就是 `qwen4-35b-a3b`：件在 Strata-data\models 下、配置却落在别的 Root 那一份里），
+                // 提示行就顶出来、间距量到 36px 报红，而它要断的本来是「没有提示时 12px」。
+                // 按 DEC-126「走真路径先喂样本」把场景摆干净：临时 Root（没有 Strata-data\models）→ 提示行必然为空，
+                // 量完再把 Root 与三页列表还回去，不看他的家底。
+                var gapRootBak = uiForm.GetRootForTest();
+                var gapRoot = MainForm.Scratch("selftest-cardgap-" + Guid.NewGuid().ToString("N")[..8]);
+                try
+                {
+                    Directory.CreateDirectory(gapRoot);
+                    uiForm.SetRootForTest(gapRoot);
+                    uiForm.RefreshModelsForTest(MainForm.StrataKey);
+                    var (g12c, g23c) = uiForm.CardGapsForTest();
+                    var gapML = uiForm.ModelToLogGapForTest;
+                    W($"模型卡→日志卡间距 = {gapML}px（card2→3 = {g23c}px；当前页={uiForm.ActiveModuleForTest} 提示行=[{uiForm.HintForTest}]）");
+                    Check("模型卡→日志卡间距与其他卡片一致（无提示时）",
+                        uiForm.HintForTest.Length == 0 && gapML == g23c && gapML == UiTheme.S(uiForm, 12),
+                        $"model→log={gapML} card2→3={g23c} 提示行=[{uiForm.HintForTest}]");
+                }
+                finally
+                {
+                    uiForm.SetRootForTest(gapRootBak);
+                    uiForm.RefreshModelsForTest(MainForm.StrataKey);
+                    try { MainForm.TryDeleteTree(gapRoot); } catch { /* 清不掉不影响结论 */ }
+                }
 
     }
 }

@@ -82,8 +82,18 @@ internal static partial class SelfTest
                 // DEC-222（2026-10-25）：模型列表增删的缺口补齐（拉起服务那一刻按列表戳重扫，三模块同形）
                 // + 顺带修掉 DEC-103 / DEC-098③ 两条既有红 —— 同样是修复性批次 → 再升末位（0.1.8.7 → 0.1.8.8）。
                 // DEC-228（2026-11-23）：Strata 高级区新增「并发数」（新功能）→ 再升末位（0.1.8.10 → 0.1.8.11）。
-                Check("版本号 = v0.1.8.11（csproj 0.1.8.11；Strata 并发数那批，按末位）",
-                    MainForm.VersionTag() == "v0.1.8.11", MainForm.VersionTag());
+                // DEC-230（2026-11-25）：换 Strata 目录作废更新报价 + 动手前复核本机版本（当时同批还有 hy4 适配，
+                //   当晚按他要求整体移除，见 DEC-230 的撤回段）→ 再升末位（0.1.8.11 → 0.1.8.12）；
+                // DEC-231 / BUG-093~095（2026-11-26）：demote-other 放行判据 + Ninfer 缓存命中分母 + WSL 降噪名单，
+                //   全是修复性批次 → 再升末位（0.1.8.12 → 0.1.8.13）。
+                // DEC-232（2026-11-29）：引擎更新拆成可选 + 单独入口（新功能级）→ 再升末位（0.1.8.13 → 0.1.8.14）。
+                // DEC-233（2026-12-05）：.strata 档就绪判定与大小估算（修复/收口档）→ 再升末位（0.1.8.14 → 0.1.8.15）。
+                // DEC-234（2026-12-05）：未配置提示认变体档 + DEC-007 复算改吃合成 GGUF（修复档）→ 再升末位（0.1.8.15 → 0.1.8.16）。
+                // DEC-235（2026-12-05）：分片补齐只认第一块（qwen4 GGUF 档大小虚高 24.7 GB）→ 再升末位（0.1.8.16 → 0.1.8.17）。
+                // DEC-236/237（2026-12-06）：qwen4 Loop 开关 + 思考档位换表（新功能档）→ 再升末位（0.1.8.17 → 0.1.8.18）。
+                // DEC-238（2026-12-06）：Loop 开关并入参数表（修复档）→ 再升末位（0.1.8.18 → 0.1.8.19）。
+                Check("版本号 = v0.1.8.19（csproj 0.1.8.19；DEC-238 那批，按末位）",
+                    MainForm.VersionTag() == "v0.1.8.19", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——
@@ -367,13 +377,19 @@ internal static partial class SelfTest
 
                 uiForm.RefreshModelsForTest();
                 // 2026-10-04（DEC-076）：思考深度两项都改下拉——界面 <-> Settings 往返 + 选项表 + 空选项在最前
-                uiForm.SetReasoningForTest("medium");
-                Check("思考深度（Strata）：下拉选中即收集（none/low/medium/high 之一原样往返）",
-                    uiForm.ReasoningCollectedForTest == "medium", uiForm.ReasoningCollectedForTest);
+                // DEC-237：档位表按当前模型换 —— qwen4 两件 = Off/Low/High/X-High（写 effort），
+                // 别族 = none/low/medium/high（写 reasoning_effort）。按 tag 算期望值，不写死一侧。
+                bool q4Now = MainForm.IsQwen4Model(uiForm.SelectedTagForTest);
+                string midEffort = q4Now ? "high" : "medium";
+                var expected = q4Now
+                    ? new[] { "", "Off", "Low", "High", "X-High" }
+                    : new[] { "", "none", "low", "medium", "high" };
+                uiForm.SetReasoningForTest(midEffort);
+                Check("思考深度（Strata）：下拉选中即收集（按当前模型档位表原样往返）",
+                    uiForm.ReasoningCollectedForTest == midEffort, uiForm.ReasoningCollectedForTest);
                 uiForm.SetReasoningForTest("");
-                Check("思考深度（Strata）首项是空白（选了能回空白）、其余 none/low/medium/high",
-                    uiForm.StrataReasoningOptionsForTest.Count == 5 && uiForm.StrataReasoningOptionsForTest[0] == ""
-                    && uiForm.StrataReasoningOptionsForTest.Skip(1).SequenceEqual(new[] { "none", "low", "medium", "high" }),
+                Check("思考深度（Strata）首项是空白、其余按当前模型（qwen4 = effort 四档 / 别族 = none/low/medium/high）",
+                    uiForm.StrataReasoningOptionsForTest.SequenceEqual(expected),
                     string.Join("|", uiForm.StrataReasoningOptionsForTest));
                 Check("思考深度（llama）首项空白 + 官方取值表（default/minimal/low/medium/high/xhigh/max）",
                     uiForm.LlamaReasoningOptionsForTest.SequenceEqual(new[] { "", "default", "minimal", "low", "medium", "high", "xhigh", "max" }),

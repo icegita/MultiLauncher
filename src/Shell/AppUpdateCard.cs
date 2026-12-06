@@ -27,6 +27,10 @@ internal sealed class AppUpdateCard : IUpdatePane
     public bool UpdateOfferSeen() => _m.AppOfferSeen;
     public string CurrentVersion() => _m.AppVersionForSettings();
 
+    // DEC-232：本程序这条链只换自己的 exe，没有"引擎"这第二样东西 —— 勾选不出面，读写都是空操作。
+    public bool HasEngineOption => false;
+    public bool EngineSync { get => true; set { } }
+
     public void CheckUpdateNow() => _m.CheckAppUpdate(force: true);
     public void ShowUpdateDetail() => _m.AppShowUpdateDetail();
     public void StartUpgrade() => _m.StartAppUpgrade();

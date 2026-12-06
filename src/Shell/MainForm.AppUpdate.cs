@@ -287,14 +287,11 @@ public partial class MainForm
     }
 
     /// <summary>下载失败时退 Python 的那条后路要一个解释器：这里用 Strata 那份 .venv（本机已有的）
-    /// —— 没有就返回空串，<see cref="Net.Download"/> 会只走 HttpClient。**不因此要求装 Python**。</summary>
+    /// —— 没有就返回空串，<see cref="Net.Download"/> 会只走 HttpClient。**不因此要求装 Python**。
+    /// 2026-11-24（DEC-229）：`.venv` 位置按 Strata 布局解析（新布局可能在 terminal\.venv）。</summary>
     string AppVenvPython()
     {
-        try
-        {
-            var p = Path.Combine(_config.Current.Root.Trim(), ".venv", "Scripts", "python.exe");
-            return File.Exists(p) ? p : "";
-        }
+        try { return StrataLayout.FindPython(_config.Current.Root.Trim()); }
         catch { return ""; }
     }
 

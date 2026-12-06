@@ -509,16 +509,30 @@ internal static partial class SelfTest
                 string nIdle = "[ninfer] demote-other short: freed=0 want=1 slots=0 invalid=0 noresident=0 pins=0 stalehost=0 partial=0 dup=0 flushfail=0 declined=0 pending=0";
                 string nFreed = "[ninfer] demote-other short: freed=3 want=1 slots=0 invalid=0 noresident=0 pins=0 stalehost=0 partial=0 dup=0 flushfail=0 declined=0 pending=0";
                 string nFlush = "[ninfer] demote-other short: freed=0 want=1 slots=0 invalid=0 noresident=0 pins=0 stalehost=0 partial=0 dup=0 flushfail=1 declined=0 pending=0";
+                string nNores = "[ninfer] demote-other short: freed=0 want=1 slots=1 invalid=0 noresident=8 pins=0 stalehost=0 partial=1 dup=0 flushfail=0 declined=0 pending=0"; // 2026-11-26 实跑刷屏那条原文
                 string nRetrieve = "[ninfer] ring retrieve: which=text preferred=48 restored=48 first=12 last=88";
                 string nBacked = "[ninfer] publish host-backed: frontier=1074 host_bytes=8589934592";
-                Check("DEC-163 名单：八类引擎台账都在（六类纯台账 + 两类真证据 —— ring budgets / kvmem KEPT / mask hidden 两类 / kvmem SELECT / demote 空转 / ring retrieve / host-backed）",
+                // WSL 后端那七类的样本（2026-11-26 他实跑日志的原文形状；WIN 那八类只认 WIN 字面，WSL 是另一批前缀）
+                string wPrefill = "prefill-step: cursor=1024 base=0 prompt=56549 next_capture=0/3 39388 56214 56544";
+                string wReuse = "reuse-diag: prompt=56219 index=20 catalog=4 shared=4 fair=0";
+                string wReuseCand = "reuse-diag:   endpoint frontier=56664   shared=0 state=1 edge=0 anchors=2 fair=1 CANDIDATE";
+                string wPlan = "capture-plan: frontier=39388 rewrite=0 anchor=1 shared=0 order=2";
+                string wCap = "capture: reserved frontier=39388 reason=device-fork private=1 shared=0 identities+anchor";
+                string wCompose = "[compose] opts=1 evict=0 kvopt=1 | claim main=142 bk=140 st=0 drop_main=0 | proj_removed main=142 bk=140 st=0 hostkv_mb=0 | proj_added main=0 bk=0";
+                string wRelease = "[state-store] release handle=2 gen=5 role=2 dev=-1 host=5 ckpt_refs=0";
+                string wD2h = "state-store: D2H copy handle=0 device_slot=0 -> host_slot=0";
+                Check("名单：十五类引擎台账都在（WIN 八类：六类纯台账 + 两类真证据；WSL 七类 = prefill-step / reuse-diag / capture-plan / capture: / [compose] / [state-store] release / state-store D2H/H2D）",
                     LogNoise.Classify(nRing) is not null && LogNoise.Classify(nKeep) is not null
                     && LogNoise.Classify(nMapped) is not null && LogNoise.Classify(nCommit) is not null
                     && LogNoise.Classify(nSelect) is not null && LogNoise.Classify(nRetrieve) is not null
                     && LogNoise.Classify(nBacked) is not null
-                    && LogNoise.Classify(nMapped)!.Id != LogNoise.Classify(nCommit)!.Id);
-                Check("DEC-158 条件放行：demote 那行只有「一个都没解放、失败位全 0」才归名单；freed 非零或 flushfail 非零 = 真消息，原样留（也不去重）",
-                    LogNoise.Classify(nIdle) is not null
+                    && LogNoise.Classify(nMapped)!.Id != LogNoise.Classify(nCommit)!.Id
+                    && LogNoise.Classify(wPrefill) is not null && LogNoise.Classify(wReuse) is not null
+                    && LogNoise.Classify(wReuseCand) is not null && LogNoise.Classify(wPlan) is not null
+                    && LogNoise.Classify(wCap) is not null && LogNoise.Classify(wCompose) is not null
+                    && LogNoise.Classify(wRelease) is not null && LogNoise.Classify(wD2h) is not null);
+                Check("DEC-158 条件放行：demote 那行只有「一个都没解放、三个真结果位全 0」才归名单；noresident / partial 非零 = 稳定状态不是事件（仍空转、仍归名单）；freed / flushfail / declined 非零 = 真消息，原样留（也不去重）",
+                    LogNoise.Classify(nIdle) is not null && LogNoise.Classify(nNores) is not null
                     && LogNoise.Classify(nFreed) is null && LogNoise.Classify(nFlush) is null,
                     (LogNoise.Classify(nFreed)?.Id ?? "null") + " / " + (LogNoise.Classify(nFlush)?.Id ?? "null"));
                 Check("DEC-163 不误伤：req# done / throughput / 池超界 / 壳自己写的行为主线索引 = 一条都不进名单（也就不会被去重）",
@@ -530,6 +544,10 @@ internal static partial class SelfTest
                 Check("DEC-163 Strata 进度行**不在名单里**（界面走它自己的 5 秒节流、文件恢复全量；DEC-158 把它搬进表的那一行已随 B 路径退出）",
                     LogNoise.Classify(spamRead) is null && LogNoise.Classify(spamThink) is null
                     && LogNoise.Classify(lineDone) is null && LogNoise.Classify(lineLoad) is null);
+                Check("WSL 形状不误伤：`[spill] short`（池压力警告 = 真消息）与 req# 收尾行照旧不在名单；capture-plan 与 capture: 判进不同类（前缀带不带 plan 分得开）",
+                    LogNoise.Classify("[spill] short by 4294966239 page(s): mapped=1056 taken=1056 not_device=0 writers=0 pins=0 active=0 protected=0 host_resident=0 demote_ok=0") is null
+                    && LogNoise.Classify("2026-11-26 23:08:22.551  INFO  req#3 done | openai-chat | tool calls 1 | prompt 59,004 | output 145 | cache 56,664 (96.0%, private endpoint) | TTFT 1.6s | total 2.8s") is null
+                    && LogNoise.Classify(wPlan)!.Id != LogNoise.Classify(wCap)!.Id);
                 Check("DEC-163 界面口径在 IsNoise 这一处并起来（过滤只管看；llama 那 14 条照旧）",
                     MainForm.IsNoise(nRing) && MainForm.IsNoise(nMapped) && MainForm.IsNoise(nRetrieve)
                     && !MainForm.IsNoise("2026-10-12 07:06:08.310  INFO  req#29 done | prompt 50,589"));
@@ -551,8 +569,23 @@ internal static partial class SelfTest
                 var ledgerScan = CodeHits("EngineFull" + "Ledger");
                 Check("DEC-163 「写全量」整套退役：那个旧键全源码 0 处（属性 / 开关 / 接缝 / 文案里都不许留；注释不算）",
                     ledgerScan is -1 or 0, "命中 " + ledgerScan + " 处");
-                Check("DEC-163 名单穷举：八类引擎台账、一行不多一行不少（加形状 = 加行，别退回「各写一套」）",
-                    LogNoise.Rules.Length == 8, "名单 " + LogNoise.Rules.Length + " 行");
+                Check("名单穷举：十五类引擎台账（WIN 八 + WSL 七）、一行不多一行不少（加形状 = 加行，别退回「各写一套」）",
+                    LogNoise.Rules.Length == 15, "名单 " + LogNoise.Rules.Length + " 行");
+
+                // 9e4d. Ninfer 状态栏缓存命中（2026-11-26 他实跑点名：1,246% 破百）。根因 = 分母只算了真读那半 ——
+                // `llamacpp:prompt_tokens_total` 与 llama.cpp router 同口径「excluding cached」，缓存半在另一枚计数器里。
+                // 样本 = 本机实跑引擎 /metrics 的原文读数（prompt 73,094 / 缓存命中 385,214 → 84.1%）。
+                var np = MainForm.NinferMetricsPack(73094, 42.06, 4976, 49.35, null, null, 3136, 5574, 0, 385214);
+                Check("Ninfer 缓存命中：分母 = 两半之和（缓存半 > 真读半也不许破百）；输入总量 = 两半之和（只报前者会把输入报小，同 llama 页 DEC-148）",
+                    np.CacheHitPct is > 84.0 and < 84.2 && np.TokIn == 73094 + 385214 && np.Accept is > 56 and < 57,
+                    $"pct={np.CacheHitPct} tokIn={np.TokIn} accept={np.Accept}");
+                Check("Ninfer 缓存命中：缓存半计数器取不到（老一代 WSL 没这项）= 短横，输入 = 真读半",
+                    MainForm.NinferMetricsPack(73094, 42.06, 4976, 49.35, null, null, 3136, 5574, 0, null) is
+                    { CacheHitPct: null, TokIn: 73094 });
+                Check("Ninfer 缓存半计数器：`reused_prompt_tokens_total` 有就认它，没有回退 `prefix_cache_hit_tokens_total`（两代字段名），都无 = null",
+                    MainForm.NinferReusedCounter("ninfer:reused_prompt_tokens_total 111\nninfer:prefix_cache_hit_tokens_total 222") == 111
+                    && MainForm.NinferReusedCounter("ninfer:prefix_cache_hit_tokens_total 385214") == 385214
+                    && MainForm.NinferReusedCounter("ninfer:requests_total 8\nllamacpp:prompt_tokens_total 73094") is null);
 
                 // 9e4c. DEC-111：日志三条护栏（轮转 / 测试态闸 / 界面上限）。
                 // 真实 logs\ 不进 ⓪ 那一族"跑前拍快照、跑完逐字节比"的护栏：外壳活着时引擎本来就在往里写，

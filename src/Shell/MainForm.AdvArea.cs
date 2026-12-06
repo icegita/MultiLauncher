@@ -26,6 +26,13 @@ public partial class MainForm
         // （「思考深度」DEC-076 候选起住卡1 第三格；「附加参数」DEC-075 起住卡2 第二行；「低内存模式」整链删除——都不在高级区了）
         _advStrataToggles.Add(("KV 驻留内存", _swKvRes, "--kv-resident 32768：64K 以上上下文时把 KV 放内存", null));
         _advStrataToggles.Add(("STRATA_HEAD_LATE", _swHeadLate, "仅供 A/B 对照，正常情况下不要开", null));
+        // DEC-236：Loop（2 steps）—— 只 qwen4 那两件出面，跟在 HEAD_LATE 后面。
+        // 三态落 [Current].Qwen4Loop（空 = 跟随模板 / on / off），物化按它写或删 qwen4_loop 键；
+        // 默认空 = 完全照模板（他实测两份配置都加了 qwen4_loop，默认就带 Loop，壳不夺权）。
+        _advStrataToggles.Add(("Loop（2 步）", _swQwen4Loop,
+            "Qwen4-35B-A3B 的循环深度适配器：开 = 每个词算两遍（更贴近原模型、思考更短，速度略降；草稿层自动关）。"
+            + "只这一族两件有；开关只改壳自己的运行产物里的 qwen4_loop 键，不动 F:\\Strata 家底",
+            () => IsQwen4LoopModel(SelectedTag())));
 
         // —— Ninfer 一套（DEC-096：值都住在 ninfer_models.ini 选中那一段的 args 里；格子随当前后端换）——
         //  设备池/预填充/主机缓存 = 同一格位换项表（选项按代给，DEC-086：WSL 没有 dflash2）

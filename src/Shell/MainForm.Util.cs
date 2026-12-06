@@ -175,6 +175,16 @@ public partial class MainForm
         SetAutoStart(_config.Current.AutoStartWithWindows);
         ApplySettings(_config.Current, commitBaseline: false);
         RefreshVersions();
+        // 2026-11-25（DEC-230）：换了 Strata 目录 = 换了一份安装 —— 上一份目录探到的"发现新版本"报价**当场作废**。
+        // 不作废的话：在旧目录（比如 0.1.45 那份）查出"发现新版本 v0.2.21"→ 切回已经是最新的那份，
+        // 更新窗因为 UpdateOfferSeen 不再自动重查、那一行还写着有新版，点「更新」也照跑 —— 同版重装白折腾一遍，
+        // 本机版本比探到的还新时更是**静默降级**（DoUpgrade 那头的现场复核是第二道闸，这里是第一道）。
+        bool rootChanged = !string.Equals(oldRoot, _config.Current.Root, StringComparison.OrdinalIgnoreCase);
+        if (rootChanged)
+        {
+            ClearUpdateState();
+            SetUpdateInfo("", UiTheme.TextMuted);      // 连"发现新版本…"那行字一起抹掉，别留半句
+        }
         // 模块开关（B 段地基，DEC-024）：启用位变了就重扫（新启用的模块恢复模型、停用的剔除）；
         // 被停用模块的外部探测标志一并清掉（关模块时"自家服务在跑"已被保存校验拦下，这里只清外部实例的显示态）
         bool moduleChanged = ModuleRegistry.All.Any(m => oldOn[m.Key] != m.Enabled(_config.Current));
@@ -188,7 +198,7 @@ public partial class MainForm
                               || !string.Equals(oldDistro, _config.Current.NinferDistro, StringComparison.Ordinal);
         // DEC-079：llama_models.ini 的路径已固定（= exe 同目录），设置页不再能指走，
         // 所以这里只剩「换了 Strata 目录」与「模块开关变了」两种情况要重扫
-        if (!string.Equals(oldRoot, _config.Current.Root, StringComparison.OrdinalIgnoreCase) || moduleChanged)
+        if (rootChanged || moduleChanged)
             RefreshModels();
         if (ninferScanNeeded) RefreshNinferWslArtifacts();
         if (moduleChanged)
@@ -390,9 +400,20 @@ public partial class MainForm
         {
             // DEC-061：读**当前配置的** Strata 目录，不是出厂默认值——`new Settings().Root` 恒为 D:\Strata，
             // 用户把 Strata 目录改到别处后，这一行要么读不到，要么读出另一份安装的 commit。
-            var cmake = File.ReadAllText(Path.Combine(_config.Current.Root, "CMakeLists.txt"));
-            var m = System.Text.RegularExpressions.Regex.Match(cmake, @"GIT_TAG\s+([0-9a-fA-F]{7,40})");
-            if (m.Success) return m.Groups[1].Value;
+            // 2026-11-24（DEC-229）：0.2.16 新布局的 CMakeLists 在源码头 `engine\CMakeLists.txt`（根目录没有了），
+            // 所以按布局候选依次找；预编译的 engine 目录没有这个文件，读不到就当空。
+            var root = _config.Current.Root;
+            foreach (var cmake in new[]
+                     {
+                         Path.Combine(root, "CMakeLists.txt"),
+                         Path.Combine(root, "engine", "CMakeLists.txt"),
+                         Path.Combine(root, "terminal", "CMakeLists.txt"),
+                     })
+            {
+                if (!File.Exists(cmake)) continue;
+                var m = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(cmake), @"GIT_TAG\s+([0-9a-fA-F]{7,40})");
+                if (m.Success) return m.Groups[1].Value;
+            }
         }
         catch { /* 读不到就空着 */ }
         return "";

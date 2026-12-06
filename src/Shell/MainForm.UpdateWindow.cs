@@ -9,6 +9,10 @@ namespace MultiLauncher;
 // 按钮字态、进度与阶段名、结果回显。2026-10-15 从 MainForm.Update.cs 整段搬出，一行未改。
 public partial class MainForm
 {
+    /// <summary>DEC-232：升级走完、但**按用户选择**没同步引擎那一档的 stage 名（收尾话按它分档：
+    /// 这一档是成功，不是"引擎没同步成功"）。</summary>
+    internal const string EngineSkipStage = "engineskip";
+
     // ---------------- 「更新」窗（DEC-058：一模块一窗，开窗即自动查；DEC-107：Ninfer 一后端一窗） ----------------
     readonly Dictionary<string, UpdateForm> _updateForms = new();
 
@@ -126,7 +130,7 @@ public partial class MainForm
     {
         if (_updating) return;
         var s = CollectSettings();
-        var python = Path.Combine(s.Root, ".venv", "Scripts", "python.exe");
+        var python = StrataLayout.Resolve(s.Root).Python;   // DEC-229：下载回落用的 python 也跟着布局走
         _updating = true;
         _updateBusy = "检查中…";
         SetUpdateInfo("", Color.Green);
@@ -289,6 +293,21 @@ public partial class MainForm
     internal void DoUpgrade()
     {
         if (!_hasUpdate || _updating) return;
+        // 2026-11-25（DEC-230）：动手之前再问一次**现场**。内存里这枚报价可能是别的时刻/别的目录留下的
+        // （换 Root 已经由 ApplySettingsWindowValues 作废一次，这是第二道闸：在外面手动升过、或手改了源码也算），
+        // 而下面整条 UpgradeWork 只认 `_remoteVersion`，从不比"本机现在 vs 探到的"。
+        // 不比这一下的后果：本机已是同一版 = 白下载白覆盖一遍；本机比探到的还新 = **静默降级**。
+        var nowLocal = ReadLocalVersion(_config.Current.Root);
+        if (CompareVersion(_remoteVersion, nowLocal) <= 0)
+        {
+            string staleTag = _remoteTag;      // ClearUpdateState 会把 _remoteTag 清掉，话得先取走（DEC-061 那条老教训）
+            string localText = nowLocal.Length > 0 ? "v" + nowLocal : "已是最新";
+            ClearUpdateState();
+            SetUpdateInfo("已是最新", Color.Green);
+            LogS($"不升级：本机源码 {localText} 已不小于探到的 {staleTag}（那一份报价是换目录/别的时刻留下的，已作废）");
+            Toast.Show(this, "本机已经是 " + localText + "，不用再升 " + staleTag, Toast.Kind.Info);
+            return;
+        }
         var old = _process;
         // DEC-138（D-7 / 拍板⑤）：这一击只**问**，不停。以前确认完当场 `StopServer()`，
         // 而校验那一步的注释写着"校验不过 = 还没停服务、本机零影响"—— 那句在当时是假话（服务早停了）。
@@ -296,9 +315,12 @@ public partial class MainForm
         bool needStop = old is { HasExited: false };
         if (needStop)
         {
+            // DEC-232：勾了「同时更新引擎」才需要替换引擎文件；只覆盖源码时停服务是为了别让文件被占住。
             var r = Dialogs.Confirm(this, "升级前先停服务",
-                "升级需要先停止正在运行的服务（升级时要替换引擎文件）。", "现在停止并继续？",
-                yes: "停止并升级", no: "取消");
+                _config.Current.SyncEngineOnUpgrade
+                    ? "升级需要先停止正在运行的服务（升级时要替换引擎文件）。"
+                    : "升级需要先停止正在运行的服务（覆盖源码时服务还在跑，文件可能写不进去）。",
+                "现在停止并继续？", yes: "停止并升级", no: "取消");
             if (r != DialogResult.Yes) return;
         }
         var s = CollectSettings();
@@ -319,7 +341,9 @@ public partial class MainForm
         {
             // DEC-138（D-7）：这里原来开头就 `old.WaitForExit(20000)`（服务在入口那一击已经被停掉了）。
             // 停服务整件事挪到下面"校验通过之后"，所以开头一个字都不等。
-            var python = Path.Combine(s.Root, ".venv", "Scripts", "python.exe");
+            // 2026-11-24（DEC-229）：python 与 setup 的工作目录按布局解析（新布局在 terminal\ 下）。
+            var layout = StrataLayout.Resolve(s.Root);
+            var python = layout.Python;
             var zip = Path.Combine(TempDir(), "strata-" + _remoteVersion + ".zip");
             LogS($"$ 下载 {_remoteTag} 源码包…");
             string error;
@@ -424,19 +448,30 @@ public partial class MainForm
             int snapDel = TrimStrataBackups(s.Root);
             if (snapDel > 0) LogS($"升级快照超出 {StrataBackupKeep} 份，已删掉最旧的 {snapDel} 份");
 
+            // DEC-232：引擎同步是**可选**的第二步（更新窗第三行那枚「同时更新引擎」，默认勾上）。
+            // 取消勾选 = 只覆盖源码；引擎留到设置页「引擎更新」单独升（官方 `setup.py --update` 那条路）。
+            if (!s.SyncEngineOnUpgrade)
+            {
+                LogS("按你的选择（DEC-232）：这次只覆盖源码，不同步引擎 —— 要升引擎到设置页「引擎更新」单独跑，"
+                    + "或下次勾上「同时更新引擎」再升。");
+                FinishUpgrade(true, EngineSkipStage);
+                return;
+            }
             // 2026-10-03（DEC-036）：0.1.35 起官方预编译引擎就是正解（与 START-HERE.bat 同一条路）——
             // 让 setup 把 engine\ 同步到与源码同版本；不再本机重编（重编降为后路，只在日志里提示）。
             ReportProgress(true, "同步官方预编译引擎", -1);
             LogS("$ 同步官方预编译引擎: setup.update_installed_engine()（与 START-HERE.bat 同一条路，不再本机重编）");
-            if (!File.Exists(python))
+            if (python.Length == 0)
             {
-                LogS("找不到 " + python + "：源码已更新，但引擎没同步（可手动跑 SETUP.bat，或用 diag\\update-engine.bat 重编）");
+                LogS("找不到 Python 环境（" + string.Join(" / ", StrataLayout.PythonCandidates(s.Root))
+                    + "）：源码已更新，但引擎没同步（可手动跑 SETUP，或用 diag\\update-engine.bat 重编）");
                 FinishUpgrade(false, "engine");
                 return;
             }
+            // 新布局的 setup 在 terminal\ 下，cwd 必须跟过去，否则 `import setup` 导入失败（DEC-229）
             var code = RunStreaming(python,
                 new[] { "-c", "import setup; setup.update_installed_engine(setup.PREBUILT_URL)" },
-                s.Root, s2 => LogS(s2));
+                layout.SetupWorkingDir, s2 => LogS(s2));
             if (code == 0) LogS("引擎已同步为与源码同版本的官方预编译（版本号见设置页「版本」行）");
             else LogS($"引擎同步失败（exit code {code}）：源码已更新，可手动跑 SETUP.bat，或用 diag\\update-engine.bat 重编（后路）");
             FinishUpgrade(code == 0, "engine");
@@ -469,7 +504,12 @@ public partial class MainForm
             {
                 ClearUpdateState();
                 SetUpdateInfo("已更新", Color.Green);
-                Dialogs.Message(this, "更新完成", $"已升级到 {doneTag}，引擎也同步为新版官方预编译了。", "点「启动」即可用新版本跑模型。");
+                // DEC-232：引擎同步已改成可选的第二步 —— 收尾话要按"这一趟到底同步没同步"说，
+                // 不许在取消了「同时更新引擎」时还报「引擎也同步为新版官方预编译了」。
+                string tail = stage == EngineSkipStage
+                    ? "引擎没有跟着升（这次没勾「同时更新引擎」）—— 要升就到设置页「引擎更新」单独跑。"
+                    : "引擎也同步为新版官方预编译了。";
+                Dialogs.Message(this, "更新完成", $"已升级到 {doneTag}。", tail + "点「启动」即可用新版本跑模型。");
             }
             else if (stage == "cancel")
             {

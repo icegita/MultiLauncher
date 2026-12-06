@@ -19,12 +19,14 @@ internal static partial class SelfTest
                 var advAlign = uiForm.AdvToggleAlignmentForTest();
                 W("高级区开关摆位（开关−标题 / 开关−行带 / 标题−行带，px）：" +
                   string.Join(" ｜ ", advAlign.Select(a => $"{a.Name}={a.SwMinusLabel}/{a.SwMinusBand}/{a.LabelMinusBand}")));
+                // DEC-236：Strata 的开关按当前模型出面 —— 普通模型 2 枚（KV 驻留 / HEAD_LATE），
+                // qwen4 那两件多一枚 Loop。这个数**按当前选中 tag 算**，不写死 —— 与 DEC-097 的后端那条同理，
+                // 写死 2 会在他选着 qwen4 时假红。
+                int strataToggles = MainForm.IsQwen4LoopModel(uiForm.SelectedTagForTest) ? 3 : 2;
+                int advExpect = strataToggles + 1 /* llama flash-attn */
+                    + (uiForm.NinferBackendForTest == NinferIni.BackendWsl ? 3 : 1);  // Ninfer：草稿头两侧都出面 + WSL 两枚
                 Check("高级区开关与标题都在行带里垂直居中（第 3 条：原先固定 Top、150% 下开关比行带中心高约 6px）",
-                    // 数 = Strata 2（KV 驻留 / HEAD_LATE）+ llama 1（flash-attn）+ Ninfer 当前后端出面的那些
-                    //（草稿头模式两侧都出面；视觉/保留思考是 WSL 那一侧的格，不出面就不该进这份测量）
-                    // DEC-097：这个数**按当前后端算**，不写死 4 —— 用户机器上 WSL 后端开着 = 6 枚，
-                    // 写死 4 会在他的实跑目录上假红（本轮就是这么发现的）。
-                    advAlign.Count == (uiForm.NinferBackendForTest == NinferIni.BackendWsl ? 6 : 4)
+                    advAlign.Count == advExpect
                     && advAlign.All(a =>
                         Math.Abs(a.SwMinusBand) <= 1 && Math.Abs(a.LabelMinusBand) <= 1 && Math.Abs(a.SwMinusLabel) <= 2),
                     string.Join(" ｜ ", advAlign.Select(a => $"{a.Name}={a.SwMinusLabel}/{a.SwMinusBand}/{a.LabelMinusBand}")));

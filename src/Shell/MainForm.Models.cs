@@ -79,7 +79,9 @@ public partial class MainForm
     // 不许在调用点各写各的（自检里物化相关调用点十几处，散着写必漏）。真实目录仍可由 RealRunConfigDir() 读到，
     // 自检靠它拍"跑前跑后逐字节未动"的快照。
     static string? _runConfigDirForTest;
-    internal static void UseTempRunConfigDirForTest(string dir) => _runConfigDirForTest = dir;
+    internal static void UseTempRunConfigDirForTest(string dir) => _runConfigDirForTest = dir.Length == 0 ? null : dir;
+    // DEC-238：用例要临时换一次改道窝（自己一份 strata_models.ini + 备份）时，得能把上一次的值取出来照原样放回去。
+    internal static string RunConfigDirOverrideForTest => _runConfigDirForTest ?? "";
     // DEC-118：这一层从此叫 data\config\strata\（"run" 那个名字含糊 —— 里面装的是引擎实读的生效配置，
     // 不是"运行时状态"）。老目录由 MigrateLauncherLayout 首启一次性整层搬走；
     // `<tag>.json` 与 `<tag>.shared-settings.json` 的派生关系（server.py:5544）要求两者**同目录同名**，所以整层一起搬。
@@ -117,17 +119,9 @@ public partial class MainForm
 
     // ---------------- 版本显示 ----------------
 
-    internal static string ReadLocalVersion(string root)
-    {
-        try
-        {
-            var text = File.ReadAllText(Path.Combine(root, "CMakeLists.txt"));
-            var m = System.Text.RegularExpressions.Regex.Match(text, @"project\(strata VERSION\s+([\d.]+)");
-            if (m.Success) return m.Groups[1].Value;
-        }
-        catch { /* 目录/文件缺失 */ }
-        return "";
-    }
+    // 2026-11-24（DEC-229）：源码版本落点随布局走 —— 新布局读 `terminal\strata_cli\__init__.py` 的
+    // PRODUCT_VERSION（0.2.20 根目录没有 CMakeLists.txt），读不到才回退旧 CMakeLists。见 StrataLayout。
+    internal static string ReadLocalVersion(string root) => StrataLayout.ReadSourceVersion(root);
 
     internal static string ReadEngineVersion(string root)
     {
