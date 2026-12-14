@@ -70,6 +70,7 @@ public partial class MainForm
         // 收口后 Loop 那格回到"没拨过"——值已经是显式的了，不必再强写；必须放在算基线**之前**，
         // 否则基线按"拨过"算、紧接着的 CollectSettings 回空串，按钮会莫名亮着。
         _qwen4LoopTouched = false;
+        _qwen4MtpSpecTouched = false;      // DEC-242：同上 —— 值已经是显式的了，这一格回到"没改过"
         MarkParamsSaved();      // 收口即新基线：「保存」按钮回灰（DEC-074）
         // DEC-110①：这一行走的是**激活模块那一页**的通道。以前用默认 launcher = 三页都显示，
         // 而"保存"只写当前页那一份（Strata 写 strata_models.ini 里该模型那段（DEC-210）、llama 写它自己那段、Ninfer 写它的 args），
@@ -165,6 +166,13 @@ public partial class MainForm
         new(nameof(Settings.SpecMinP), "最低接受率", ParamHome.Launcher, s => s.SpecMinP, (s, v) => s.SpecMinP = v),
         new(nameof(Settings.ExpertCache), "expert-cache", ParamHome.Launcher, s => s.ExpertCache, (s, v) => s.ExpertCache = v),
         new(nameof(Settings.Prefill), "prefill", ParamHome.Launcher, s => s.Prefill, (s, v) => s.Prefill = v),
+        // 采样六格（2026-12-08）：家底同样在 strata_models.ini 那一段（物化时写进产物 <tag>.json 的 sampling 块）
+        new(nameof(Settings.Temperature), "temperature", ParamHome.Launcher, s => s.Temperature, (s, v) => s.Temperature = v),
+        new(nameof(Settings.TopP), "top-p", ParamHome.Launcher, s => s.TopP, (s, v) => s.TopP = v),
+        new(nameof(Settings.TopK), "top-k", ParamHome.Launcher, s => s.TopK, (s, v) => s.TopK = v),
+        new(nameof(Settings.MinP), "min-p", ParamHome.Launcher, s => s.MinP, (s, v) => s.MinP = v),
+        new(nameof(Settings.PresencePenalty), "presence-penalty", ParamHome.Launcher, s => s.PresencePenalty, (s, v) => s.PresencePenalty = v),
+        new(nameof(Settings.RepeatPenalty), "repeat-penalty", ParamHome.Launcher, s => s.RepeatPenalty, (s, v) => s.RepeatPenalty = v),
         new(nameof(Settings.Vision), "视觉", ParamHome.Launcher, s => s.Vision, (s, v) => s.Vision = v),
         new(nameof(Settings.VramReserveMib), "显存预留", ParamHome.Launcher, s => s.VramReserveMib, (s, v) => s.VramReserveMib = v),
         new(nameof(Settings.ArenaPinGib), "arena pin (GiB)", ParamHome.Launcher, s => s.ArenaPinGib, (s, v) => s.ArenaPinGib = v),
@@ -174,6 +182,11 @@ public partial class MainForm
         // 值仍是 on/off/空三态，空 = 跟随模板（DEC-236 的口径不变，CollectSettings 只在真拨过时才写 on/off）。
         new(nameof(Settings.Qwen4Loop), "Loop（2 步）", ParamHome.Launcher, s => s.Qwen4Loop, (s, v) => s.Qwen4Loop = v,
             Show: v => v.Equals("on", StringComparison.OrdinalIgnoreCase) ? "开" : "关"),
+        // DEC-242：qwen4 的草稿数 —— 与「投机解码」共用界面那一格（`_txtSpec`），但落点是另一个字段
+        //（qwen4 写产物顶层的 qwen4_mtp_spec，别族写 args 的 --spec）。进这张表 = 改了才亮「保存」、
+        // 没保存不许被顺手落盘；「保存」按钮与其它参数同一条路。
+        new(nameof(Settings.Qwen4MtpSpec), "投机解码（qwen4 草稿数）", ParamHome.Launcher,
+            s => s.Qwen4MtpSpec, (s, v) => s.Qwen4MtpSpec = v),
         // —— 高级区：llama 一套（家底都在段里）——
         new(nameof(Settings.LlamaTemperature), "temperature", ParamHome.LlamaSection, s => s.LlamaTemperature, (s, v) => s.LlamaTemperature = v),
         new(nameof(Settings.LlamaTopP), "top-p", ParamHome.LlamaSection, s => s.LlamaTopP, (s, v) => s.LlamaTopP = v),
@@ -336,9 +349,14 @@ public partial class MainForm
     {
         nameof(Settings.ApiModel), nameof(Settings.Context), nameof(Settings.Kv), nameof(Settings.KvResident),
         nameof(Settings.Spec), nameof(Settings.SpecMinP), nameof(Settings.ExpertCache), nameof(Settings.Prefill),
+        // 采样六格（2026-12-08）：与上面那批同一个家（strata_models.ini 的一段），跟着模型走
+        nameof(Settings.Temperature), nameof(Settings.TopP), nameof(Settings.TopK),
+        nameof(Settings.MinP), nameof(Settings.PresencePenalty), nameof(Settings.RepeatPenalty),
         nameof(Settings.Vision), nameof(Settings.VramReserveMib),
         nameof(Settings.Gpu), nameof(Settings.LayerSplit), nameof(Settings.ArenaPinGib), nameof(Settings.HeadLate),
         nameof(Settings.Parallel), nameof(Settings.ExtraArgs), nameof(Settings.ReasoningEffort),
+        // DEC-242：qwen4 的草稿数（落产物顶层的 qwen4_mtp_spec）—— 与 `Spec` 同一个家、同一格界面，跟着模型走
+        nameof(Settings.Qwen4MtpSpec),
     };
 
     static readonly System.Reflection.PropertyInfo[] ModelOwnedProps =

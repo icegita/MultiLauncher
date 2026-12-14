@@ -12,14 +12,37 @@ public partial class MainForm
         _advLlama.BackColor = UiTheme.Card;
 
         // —— Strata 一套（B 段：KV 精度挪去卡2 通用行；指定显卡由卡2 挪入这里）——
-        AddAdv(_advStrata, "指定显卡", _txtGpu, "留空 = 引擎自行选卡；0 = 单卡（nvidia-smi 编号）；0,2 = 多卡按层拆分");
-        AddAdv(_advStrata, "投机解码", _txtSpec, "--spec：MTP 每轮草稿 token 数");
-        AddAdv(_advStrata, "最低接受率", _txtSpecMinP, "--spec-min-p：草稿被接受所需的最低概率");
-        AddAdv(_advStrata, "显存预留", _txtVramReserve, "--vram-reserve-mib：给视觉编码器留的显存");
-        AddAdv(_advStrata, "expert-cache", _txtExpertCache, "--expert-cache：auto = 由引擎按可用显存决定常驻专家槽");
-        AddAdv(_advStrata, "prefill", _txtPrefill, "--prefill：提示词分块预填充，auto = 引擎自适应");
+        // 采样六格（2026-12-08）：放在最前 —— 它是这一区里唯一"会随任务反复调"的一组；落点是运行产物的
+        // `"sampling"` 块（不是 args），改完要「停止 → 启动」才生效（服务只在启动时读一次配置）。
+        // 留空 = 这个键不写 = 用模板里那一份 / 模型卡默认；只对请求自己没带采样的客户端起作用。
+        // 2026-12-09 三页统一槽位（见 Ninfer 那段注释）：采样六格 → 视觉 → 投机（先方式后深度）→ 预填充 → 各自独有。
+        AddAdv(_advStrata, "temperature", _txtSamplingTemp, "sampling.temperature：留空 = 不写（用模板 / 模型卡默认）。"
+            + "0 等于 greedy，真要低温填 0.01 这类；改完要「停止 → 启动」");
+        AddAdv(_advStrata, "top-p", _txtSamplingTopP, "sampling.top_p：留空 = 不写。取值 (0, 1]，1.0 等于不下发");
+        AddAdv(_advStrata, "top-k", _txtSamplingTopK, "sampling.top_k：留空 = 不写。引擎上限 64（超了会静默变 64，"
+            + "所以这里写大于 64 的数会被拦下）");
+        AddAdv(_advStrata, "min-p", _txtSamplingMinP, "sampling.min_p：留空 = 不写。取值 0~1，越小越放宽。"
+            + "Ling-3.2-Air 那族不支持它（服务端会 400），别在那件上填");
+        AddAdv(_advStrata, "presence-penalty", _txtSamplingPresence, "sampling.presence_penalty：留空 = 不写。"
+            + "0 = 不惩罚（服务端翻成 penalty_present）");
+        AddAdv(_advStrata, "repeat-penalty", _txtSamplingRepeat, "sampling.repetition_penalty：留空 = 不写。"
+            + "1 = 不惩罚（服务端翻成 penalty_repeat）");
         AddAdv(_advStrata, "视觉", _cboVision, "让模型读图片；模型没配视觉块时不可用（要跑 SETUP）");
-        AddAdv(_advStrata, "层拆分起点", _txtLayerSplit, "--layer-split：多卡时后续卡各从第几层开始，留空 = auto");
+        AddAdv(_advStrata, "投机解码", _txtSpec, SpecTip);   // DEC-242：qwen4 这一格写 qwen4_mtp_spec，别族照旧写 --spec
+        // 2026-12-09 他点名：下面四格**界面不再出面**，但配置里写了照样认 —— 值仍在 Settings / `strata_models.ini` 里，
+        // `CollectSettings` 与物化一个字没改，所以手改 ini（`SpecMinP` / `VramReserveMib` / `ExpertCache` / `LayerSplit`）
+        // 与以前一样生效，只是没有格子可点。走的是"不出面"那条既有通道（`shown` 恒 false，
+        // 与 Ninfer 按后端换格子同一个机制）：控件与标签都不摆位、不进排版 dump、不占行，
+        // 但控件本身还在（ApplySettings 照旧灌值、CollectSettings 照旧读回），所以「保存」不会把这四格抹掉。
+        // 它们在统一槽位里的位置跟着语义走：最低接受率贴投机、expert-cache / 显存预留贴预填充、层拆分起点贴指定显卡。
+        static bool Hidden() => false;
+        AddAdv(_advStrata, "最低接受率", _txtSpecMinP, "--spec-min-p：草稿被接受所需的最低概率", Hidden);
+        AddAdv(_advStrata, "prefill", _txtPrefill, "--prefill：提示词分块预填充，auto = 引擎自适应");
+        AddAdv(_advStrata, "expert-cache", _txtExpertCache, "--expert-cache：auto = 由引擎按可用显存决定常驻专家槽", Hidden);
+        AddAdv(_advStrata, "显存预留", _txtVramReserve, "--vram-reserve-mib：给视觉编码器留的显存", Hidden);
+        // —— 以下 Strata 独有 ——
+        AddAdv(_advStrata, "指定显卡", _txtGpu, "留空 = 引擎自行选卡；0 = 单卡（nvidia-smi 编号）；0,2 = 多卡按层拆分");
+        AddAdv(_advStrata, "层拆分起点", _txtLayerSplit, "--layer-split：多卡时后续卡各从第几层开始，留空 = auto", Hidden);
         AddAdv(_advStrata, "arena pin (GiB)", _txtArenaPin, "STRATA_ARENA_PIN_GIB：映射主机页上限；留空 = 沿用配置里的值（本机两份配置都是 16，别删）；0/auto ≈ 不设限会崩，8 = 应急降级");
         AddAdv(_advStrata, "并发数", _txtParallel, "同时接几条请求（Strata 0.1.66 的配置键 parallel，服务端翻成引擎的 --batch N）。"
             + "1 = 一次一条；单卡不拆层最多 8 条（超过由引擎自行收敛并在日志说明）。留空 = 不写。上下文越大，每条请求占的 KV 越多");
@@ -31,7 +54,7 @@ public partial class MainForm
         // 默认空 = 完全照模板（他实测两份配置都加了 qwen4_loop，默认就带 Loop，壳不夺权）。
         _advStrataToggles.Add(("Loop（2 步）", _swQwen4Loop,
             "Qwen4-35B-A3B 的循环深度适配器：开 = 每个词算两遍（更贴近原模型、思考更短，速度略降；草稿层自动关）。"
-            + "只这一族两件有；开关只改壳自己的运行产物里的 qwen4_loop 键，不动 F:\\Strata 家底",
+            + "只这一族两件有；开关只改壳自己的运行产物里的 qwen4_loop 键，不动引擎那边的家底（只读）",
             () => IsQwen4LoopModel(SelectedTag())));
 
         // —— Ninfer 一套（DEC-096：值都住在 ninfer_models.ini 选中那一段的 args 里；格子随当前后端换）——
@@ -47,35 +70,45 @@ public partial class MainForm
         _advNinfer.BackColor = UiTheme.Card;
         // 同一格位两代各一只控件的三档：WSL 文本框、WIN 下拉（原型对照表「施工唯一判据源」那一行）。
         // 读值只有一个家 = NinferPoolValue()/NinferDraftValue()/NinferPrefillValue()，别在收集处再分岔一次。
-        AddAdv(_advNinfer, "设备池", _txtNinferPoolWsl, "显存里的 KV 池（--kv-capacity），64 token = 1 页。" +
-            "WSL 那代是全驻留形状（现值 = 上下文 262,144）；auto 与 17,920 以下一律拒绝启动（超池逐字节重发会把实例打砖）", WslOnly);
-        AddAdv(_advNinfer, "设备池", _cboNinferPool, "显存里的 KV 池（--kv-capacity），64 token = 1 页。" +
-            "WIN 只有这三档；auto 与 17,920 以下一律拒绝启动（超池逐字节重发会把实例打砖）", WinOnly);
-        AddAdv(_advNinfer, "分块预填充", _txtNinferPrefillWsl, "长上下文的分块预填充（--prefill-chunk，WSL 文本框）。" +
-            "留空 = 从命令行消失 = 用引擎默认", WslOnly);
-        AddAdv(_advNinfer, "分块预填充", _cboNinferPrefill, "长上下文的分块预填充（--prefill-chunk）。WIN 大于 4,096 拒绝启动（实测会丢埋针）", WinOnly);
-        AddAdv(_advNinfer, "主机缓存", _cboNinferHostKib, "内存里钉住的主机 KV 池（--host-kv-mib，只 WIN —— WSL 那代没有这枚旗标）。" +
-            "大于 16,384 拒绝：256K 内实测无收益、纯吃内存", WinOnly);
+        //
+        // 2026-12-09 他点名「几个模块的参数顺序尽量统一，相同参数排前面，差异化的往后」——三页高级区照同一张槽位表排：
+        //   ① 采样六格（temperature / top-p / top-k / min-p / presence-penalty / repeat-penalty；谁没这格就顺位前移）
+        //   ② 视觉（三边都有）
+        //   ③ 投机：先「方式」后「深度/草稿数」（llama = 投机方式 + spec-draft-n-max；Ninfer = 投机方式 + 投机深度；
+        //      Strata 没有「方式」那一格，它的「投机解码」就是深度，落在同一段）
+        //   ④ 预填充（Strata prefill / Ninfer 分块预填充）
+        //   ⑤ 之后才是各模块独有的（Ninfer 从设备池起，Strata 从 arena pin / 指定显卡起）
+        // 排序只改界面呈现，`CollectSettings` / 物化一个字没动 —— 值从哪来、写到哪去跟顺序无关。
+        AddAdv(_advNinfer, "temperature", _txtNinferTemperature, "服务级默认温度（--temperature，只 WIN）；客户端显式传参时以客户端为准", WinOnly);
+        AddAdv(_advNinfer, "top-p", _txtNinferTopP, "服务级默认 top-p（--top-p，只 WIN）", WinOnly);
+        AddAdv(_advNinfer, "top-k", _txtNinferTopK, "服务级默认 top-k（--top-k，只 WIN）", WinOnly);
+        AddAdv(_advNinfer, "presence-penalty", _txtNinferPresence, "服务级默认 presence-penalty（--presence-penalty，只 WIN）", WinOnly);
         AddAdv(_advNinfer, "投机方式", _txtNinferSpec, "草稿头是哪一路（--spec）。取值按代给：WSL = mtp / dflash，WIN = dflash2；" +
             "留空 = 不写这枚；写错 = 引擎 FATAL missing component 几秒就退（起前会校验）");
         AddAdv(_advNinfer, "投机深度", _txtNinferDraftWsl, "每轮草稿 token 数（--draft-tokens，WSL 文本框）。" +
             "温度 0 下改深度会换开放文本的措辞", WslOnly);
         AddAdv(_advNinfer, "投机深度", _txtNinferDraft, "每轮草稿 token 数（--draft-tokens）。WIN 常用 4 / 12 两档（起前校验只要求 ≥1 的整数）。" +
             "温度 0 下改深度会换开放文本的措辞", WinOnly);
+        AddAdv(_advNinfer, "分块预填充", _txtNinferPrefillWsl, "长上下文的分块预填充（--prefill-chunk，WSL 文本框）。" +
+            "留空 = 从命令行消失 = 用引擎默认", WslOnly);
+        AddAdv(_advNinfer, "分块预填充", _cboNinferPrefill, "长上下文的分块预填充（--prefill-chunk）。WIN 大于 4,096 拒绝启动（实测会丢埋针）", WinOnly);
+        // —— 以下 Ninfer 独有 ——
+        AddAdv(_advNinfer, "设备池", _txtNinferPoolWsl, "显存里的 KV 池（--kv-capacity），64 token = 1 页。" +
+            "WSL 那代是全驻留形状（现值 = 上下文 262,144）；auto 与 17,920 以下一律拒绝启动（超池逐字节重发会把实例打砖）", WslOnly);
+        AddAdv(_advNinfer, "设备池", _cboNinferPool, "显存里的 KV 池（--kv-capacity），64 token = 1 页。" +
+            "WIN 只有这三档；auto 与 17,920 以下一律拒绝启动（超池逐字节重发会把实例打砖）", WinOnly);
+        AddAdv(_advNinfer, "主机缓存", _cboNinferHostKib, "内存里钉住的主机 KV 池（--host-kv-mib，只 WIN —— WSL 那代没有这枚旗标）。" +
+            "大于 16,384 拒绝：256K 内实测无收益、纯吃内存", WinOnly);
         AddAdv(_advNinfer, "输出上限", _txtNinferMaxTokens, "单次回复的 token 上限（--default-max-tokens）；思考 token 也计入。必须 > 0 才会写进命令行");
-        AddAdv(_advNinfer, "temperature", _txtNinferTemperature, "服务级默认温度（--temperature，只 WIN）；客户端显式传参时以客户端为准", WinOnly);
-        AddAdv(_advNinfer, "top-p", _txtNinferTopP, "服务级默认 top-p（--top-p，只 WIN）", WinOnly);
-        AddAdv(_advNinfer, "top-k", _txtNinferTopK, "服务级默认 top-k（--top-k，只 WIN）", WinOnly);
-        AddAdv(_advNinfer, "presence-penalty", _txtNinferPresence, "服务级默认 presence-penalty（--presence-penalty，只 WIN）", WinOnly);
         AddAdv(_advNinfer, "并发数", _txtNinferConcurrency, "同时接几条请求（--max-concurrency，只 WSL 给格：现值 2）。" +
             "WIN 那条环架构级硬拒 mc>1，长上下文与多通道互斥，所以那一侧根本不给这一格", WslOnly);
         AddAdv(_advNinfer, "状态槽数", _txtNinferSlots, "设备状态镜像的槽数（--device-state-slots，只 WSL）。留空 = 从命令行消失 = 用引擎默认（2）", WslOnly);
         AddAdv(_advNinfer, "排队上限", _txtNinferPending, "最多排几条请求（--max-pending-requests，只 WSL）", WslOnly);
         AddAdv(_advNinfer, "排队超时（秒）", _txtNinferPendingSec, "排在队列里最多等多久（--pending-timeout-ms，只 WSL）。**界面上按秒填**，传之前 ×1000", WslOnly);
+        _advNinferToggles.Add(("视觉", _swNinferVision, "多模态/视觉支持（--vision，只 WSL 那代传）；关闭可省约 0.6 GiB 显存", WslOnly));
         _advNinferToggles.Add(("草稿头模式", _swNinferLmHead,
             "勾选 = 剪枝 + Q4 优化草稿头（draft 快、接受率略低）；取消 = 主模型完整 lm-head 出草稿（接受率更高、draft 略慢）。" +
             "与 llama.cpp 的同名旗标**语义相反**，别照那边的印象拨", null));
-        _advNinferToggles.Add(("视觉", _swNinferVision, "多模态/视觉支持（--vision，只 WSL 那代传）；关闭可省约 0.6 GiB 显存", WslOnly));
         _advNinferToggles.Add(("保留思考", _swNinferPreserve, "响应里保留思考过程（--preserve-thinking，只 WSL 那代传）", WslOnly));
         // （DEC-107：Ninfer 也给了卡2「附加参数」格 —— 原"给了就绕过起前护栏"的顾虑随护栏改成判**实际命令行**
         //   而消失：附加参数走 BuildNinferArgvLine 末尾追加，护栏判的正是那一把最终 argv）
@@ -88,9 +121,10 @@ public partial class MainForm
         AddAdv(_advLlama, "min-p", _txtMinP, "留空 = 这一段与全局都没写（用引擎默认）");
         AddAdv(_advLlama, "presence-penalty", _txtPresencePenalty, "留空 = 这一段与全局都没写（用引擎默认）");
         AddAdv(_advLlama, "repeat-penalty", _txtRepeatPenalty, "留空 = 这一段与全局都没写（用引擎默认）");
-        AddAdv(_advLlama, "spec-draft-n-max", _txtSpecDraftNMax, "留空 = 这一段与全局都没写（用引擎默认）");
-        AddAdv(_advLlama, "投机方式", _cboSpecType, "留空 = 这一段与全局都没写（引擎默认 none）");
+        // 2026-12-09 三页统一槽位（见 Ninfer 那段注释）：采样六格之后 = 视觉，再往下 = 投机（先「方式」后「深度」）。
         AddAdv(_advLlama, "视觉", _cboMmproj, "mmproj 放哪：GPU 提速 / CPU 省显存；空白 = 跟随全局（模型没配 mmproj 时不可用）");
+        AddAdv(_advLlama, "投机方式", _cboSpecType, "留空 = 这一段与全局都没写（引擎默认 none）");
+        AddAdv(_advLlama, "spec-draft-n-max", _txtSpecDraftNMax, "留空 = 这一段与全局都没写（用引擎默认）");
         // （「思考深度」DEC-076 候选起住卡1 第三格，与 Strata 那格换页互换；--parallel 不再由壳覆盖）
         // flash-attn（DEC-079，用户口径「fa 只做开关，不做下拉，只有开关 2 态」）：
         //   它在本机那份文件里既是 `[*]` 的全局键、也各段都写着 —— 按「段 > 全局」读生效值，写就写进选中那一段。
@@ -124,7 +158,7 @@ public partial class MainForm
         Tip.Set(ctl, tip);
         SetAdvBackdrop(ctl);
         host.Controls.Add(ctl);        // 标签由 PlaceAdv 在排版时补上
-        AdvSet(host).Items.Add(new AdvItem(label, ctl, tip, false, shown));
+        AdvSet(host).Items.Add(new AdvItem(label, ctl, tip, shown));
     }
 
     /// <summary>高级区的一枚两态开关（DEC-082：摆位只按行带居中，别写死 Top）。shown = 当前后端出不出面。</summary>
@@ -191,21 +225,23 @@ public partial class MainForm
             if (t.Sw.Tag is Label lbOn) lbOn.Visible = true;   // 同上：开关的名字也要跟着回来（视觉 / 保留思考 那两枚）
             _advLabelShown[t.Sw] = true;
         }
+        // 2026-12-08 他拍「按 3 列」：高级区从 2 列改 3 列。
+        // 动机 = 采样六格要进这一区：2 列下 18 格 = 9 行（高级区 280 → 400 逻辑），主窗客户区 860 没这笔余量
+        //（日志卡被挤扁）；3 列下 18 格 = 6 行 = 与加格之前**同高**，格子还能全在明面上。
+        // 三页统一 3 列 —— 只改一页就破了「换模块格子位置一致」那条初衷（本区的存在理由）。
+        // 算过账（内容宽约 652 逻辑）：3 列每格 209，最长的标签「排队超时（秒）」约 105 + 控件地板 40 仍放得下；
+        // 4 列每格只剩 154、标签就吃掉 148 = 不成立，所以不是 4 列。
+        // 对齐方式**照旧（= 卡1/卡2 那一套）**：标签左对齐在格子起点、控件紧跟其后。2026-12-08 第一版曾改成
+        //「标签右对齐贴控件 + 全列统一控件左沿」，他当场指出这与上面两张卡是两套视觉（高级区看着像另做的），
+        // 所以退回原口径 —— 区内控件左沿会随各自标签宽浮动，与卡1「监听地址 / 监听端口」那种浮动是同一件事。
         int colGap = UiTheme.S(this, 12);
         int w = Math.Max(UiTheme.S(this, 320), host.ClientSize.Width > 0 ? host.ClientSize.Width : UiTheme.S(this, 600));
-        int col = Math.Max(UiTheme.S(this, 80), (w - colGap) / 2);
+        int col = Math.Max(UiTheme.S(this, 80), (w - colGap * 2) / 3);
         int y = 0;
-        int i = 0;
-        while (i < items.Count)
+        for (int i = 0; i < items.Count; i += 3)
         {
-            var a = items[i];
-            PlaceAdv(a, 0, col, y);
-            if (i + 1 < items.Count)
-            {
-                PlaceAdv(items[i + 1], col + colGap, col, y);
-                i += 2;
-            }
-            else i += 1;
+            for (int c = 0; c < 3 && i + c < items.Count; c++)
+                PlaceAdv(items[i + c], c * (col + colGap), col, y);
             y += RowH + UiTheme.S(this, 10);
         }
         int x = 0;

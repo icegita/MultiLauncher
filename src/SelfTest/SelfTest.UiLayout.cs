@@ -92,8 +92,14 @@ internal static partial class SelfTest
                 // DEC-235（2026-12-05）：分片补齐只认第一块（qwen4 GGUF 档大小虚高 24.7 GB）→ 再升末位（0.1.8.16 → 0.1.8.17）。
                 // DEC-236/237（2026-12-06）：qwen4 Loop 开关 + 思考档位换表（新功能档）→ 再升末位（0.1.8.17 → 0.1.8.18）。
                 // DEC-238（2026-12-06）：Loop 开关并入参数表（修复档）→ 再升末位（0.1.8.18 → 0.1.8.19）。
-                Check("版本号 = v0.1.8.19（csproj 0.1.8.19；DEC-238 那批，按末位）",
-                    MainForm.VersionTag() == "v0.1.8.19", MainForm.VersionTag());
+                // DEC-239（2026-12-08）：高级区 3 列 + Strata 采样六格进家底（新功能档）→ 再升末位（0.1.8.19 → 0.1.8.20）。
+                // DEC-240（2026-12-09）：四格参数从界面隐去 + 三页高级区槽位统一（调整档）→ 再升末位（0.1.8.20 → 0.1.8.21）。
+                // DEC-241（2026-12-10）：qwen4 Loop/思考档位出面判据改按族前缀（修复档）→ 再升末位（0.1.8.21 → 0.1.8.22）。
+                // DEC-242（2026-12-10）：qwen4「投机解码」格改读写 qwen4_mtp_spec + 按 MTP 置灰（新功能档）→ 再升末位（0.1.8.22 → 0.1.8.23）。
+                // DEC-243（2026-12-14）：下拉展开态与收起框拼成一条连体轮廓 + 底圆角抗锯齿 + 描边改回灰色（调整档）→ 再升末位（0.1.8.23 → 0.1.8.24）。
+
+                Check("版本号 = v0.1.8.24（csproj 0.1.8.24；DEC-243 那批，按末位）",
+                    MainForm.VersionTag() == "v0.1.8.24", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——
@@ -202,32 +208,38 @@ internal static partial class SelfTest
                     gateSaved && uiForm.ValueInIniForTest("Context", snapSec) == ctxNew && !uiForm.SaveButtonEnabledForTest,
                     $"ok={gateSaved} 文件里={uiForm.ValueInIniForTest("Context", snapSec)} 按钮亮={uiForm.SaveButtonEnabledForTest}"
                     + " ｜最后几行：" + uiForm.LogHistoryTailForTest(4));
-                // ============ DEC-122③：那 17 个键只剩一个家（记录），[Current] 里的副本不再写出 ============
+                // ============ DEC-122③：那 23 个键只剩一个家（记录），[Current] 里的副本不再写出 ============
                 {
                     var owned = new[]
                     {
                         nameof(Settings.ApiModel), nameof(Settings.Context), nameof(Settings.Kv), nameof(Settings.KvResident),
                         nameof(Settings.Spec), nameof(Settings.SpecMinP), nameof(Settings.ExpertCache), nameof(Settings.Prefill),
+                        // 2026-12-08 采样六格：与上面那 17 格同一个家（strata_models.ini 该模型那一段）。
+                        // 次序必须与 ModelOwnedKeys 一致（本判据用 SequenceEqual 比对名单本身）。
+                        nameof(Settings.Temperature), nameof(Settings.TopP), nameof(Settings.TopK),
+                        nameof(Settings.MinP), nameof(Settings.PresencePenalty), nameof(Settings.RepeatPenalty),
                         nameof(Settings.Vision), nameof(Settings.VramReserveMib), nameof(Settings.Gpu), nameof(Settings.LayerSplit),
                         nameof(Settings.ArenaPinGib), nameof(Settings.HeadLate), nameof(Settings.Parallel), nameof(Settings.ExtraArgs),
                         nameof(Settings.ReasoningEffort),
+                        // DEC-242：qwen4 的草稿数（家 = strata_models.ini 该模型那一段）。次序跟 ModelOwnedKeys 末尾走。
+                        nameof(Settings.Qwen4MtpSpec),
                     };
                     var stillInCurrent = File.ReadLines(iniTmp)
                         .TakeWhile(l => !l.Trim().StartsWith("[" + snapSec + "]"))     // 只看 [Current] 那一层（到本段之前）
                         .Select(l => l.Trim().Split('=')[0].TrimEnd())                 // 「Key = Value」切出来的键带一个尾空格，得削掉
                         .Intersect(owned).ToList();
-                    Check("DEC-122③ 点过一次「保存」之后，[Current] 里这 17 行一条都不再写出（重复副本退役）",
+                    Check("DEC-122③ 点过一次「保存」之后，[Current] 里这 24 行一条都不再写出（重复副本退役）",
                         stillInCurrent.Count == 0, "还在 [Current] 里：" + string.Join("、", stillInCurrent));
                     // DEC-221（2026-10-25 他点「像这种空白值的参数，是不是不应该显示在配置文件里」）：
-                    // 出厂默认就是空串的那 6 格，值为空时整行不写（读侧缺键 = 用默认，等价）。
-                    // 所以这条判据从「17 格全在」改成「默认非空的 11 格必须在 + 默认空的 6 格要么不在、要么值非空」。
+                    // 出厂默认就是空串的那几格，值为空时整行不写（读侧缺键 = 用默认，等价）。
+                    // 判据 = 「默认非空的 11 格必须在 + 默认空的那批要么不在、要么值非空」。
                     var mustHave = owned.Where(k => !MainForm.EmptyByDefaultKeys.Contains(k)).ToList();
                     var mayBeMissing = owned.Where(k => MainForm.EmptyByDefaultKeys.Contains(k)).ToList();
                     var missingInRecord = mustHave.Where(k => uiForm.ValueInIniForTest(k, snapSec) == "<没有这一行>").ToList();
                     var blankInRecord = mayBeMissing
                         .Where(k => uiForm.ValueInIniForTest(k, snapSec) is { } v && v != "<没有这一行>" && v.Length == 0).ToList();
-                    Check("DEC-122③ + DEC-221 记录那一段：默认非空的 11 格照旧全装上，默认空的 6 格（ApiModel/Gpu/LayerSplit/ArenaPinGib/ExtraArgs/ReasoningEffort）值为空就不写行（Model= 选中指针不在名单里）",
-                        mustHave.Count == 11 && mayBeMissing.Count == 6
+                    Check("DEC-122③ + DEC-221 记录那一段：默认非空的 11 格照旧全装上，默认空的那 13 格（采样六格 + DEC-242 的 qwen4 草稿数 + 原来那批）值为空就不写行（Model= 选中指针不在名单里）",
+                        mustHave.Count == 11 && mayBeMissing.Count == 13
                         && missingInRecord.Count == 0 && blankInRecord.Count == 0
                         && MainForm.ModelOwnedKeys.SequenceEqual(owned)
                         && MainForm.RetiredCurrentKeys.Contains(nameof(Settings.Context))

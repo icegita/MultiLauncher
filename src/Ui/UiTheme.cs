@@ -90,4 +90,43 @@ internal static class UiTheme
         path.CloseFigure();
         return path;
     }
+
+    // 连体轮廓（下拉展开态，用户 2026-12-14）：框与弹列表要像**一个控件**，就不能各画一整圈——
+    // 两圈线之间必然有一条"分界"。做法是把一条轮廓拆成两半，各自画三边，拼起来才是连续一条：
+    //   openBottom = true  → 上两圆角 + 两侧，底边不封（收起框；底边与下圆角交给列表）
+    //   openBottom = false → 两侧 + 底两圆角，顶边不封（弹列表；顶边就是框底，那里没有线）
+    // 返回的是**不闭合**的图形：DrawPath 只用它描线；建成 Region 时会按闭合填充（圆角裁形走这条）。
+    // close = true 时把缺的那条边补上再闭合——给 Region 用，形状必须与描出来的轮廓严格同一个。
+    public static GraphicsPath OpenOutline(Rectangle r, int radius, bool openBottom, bool close = false)
+    {
+        var path = new GraphicsPath();
+        int d = Math.Max(2, Math.Min(radius * 2, Math.Min(r.Width, r.Height)));
+        int half = d / 2;
+        if (openBottom)
+        {
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddLine(r.Right, r.Y + half, r.Right, r.Bottom);
+            if (close)
+            {
+                path.AddLine(r.Right, r.Bottom, r.X, r.Bottom);
+                path.CloseFigure();
+            }
+            else
+            {
+                path.StartFigure();
+                path.AddLine(r.X, r.Bottom, r.X, r.Y + half);
+            }
+        }
+        else
+        {
+            path.AddLine(r.X, r.Y, r.X, r.Bottom - half);
+            path.AddArc(r.X, r.Bottom - d, d, d, 180, -90);
+            path.AddLine(r.X + half, r.Bottom, r.Right - half, r.Bottom);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 90, -90);
+            path.AddLine(r.Right, r.Bottom - half, r.Right, r.Y);
+            if (close) path.CloseFigure();
+        }
+        return path;
+    }
 }

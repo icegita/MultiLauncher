@@ -263,6 +263,11 @@ public partial class MainForm
         nameof(Settings.Vision), nameof(Settings.VramReserveMib), nameof(Settings.Gpu), nameof(Settings.LayerSplit),
         nameof(Settings.ArenaPinGib), nameof(Settings.HeadLate), nameof(Settings.Parallel), nameof(Settings.ExtraArgs),
         nameof(Settings.ReasoningEffort),
+        // 采样六格（2026-12-08）：与上面那 17 格同一个家（strata_models.ini 该模型那一段），[Current] 里不留副本。
+        nameof(Settings.Temperature), nameof(Settings.TopP), nameof(Settings.TopK),
+        nameof(Settings.MinP), nameof(Settings.PresencePenalty), nameof(Settings.RepeatPenalty),
+        // DEC-242：qwen4 的草稿数同理（家 = strata_models.ini 该模型那一段），[Current] 里不留副本。
+        nameof(Settings.Qwen4MtpSpec),
     };
 
     // DEC-092：这个函数现在**必须**写明这次落盘算不算"提交界面参数"（没有默认值 = 每个调用点都得表态）。

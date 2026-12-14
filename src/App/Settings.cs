@@ -23,17 +23,36 @@ public class Settings
     public string SpecMinP { get; set; } = "0.5";            // --spec-min-p
     public string ExpertCache { get; set; } = "auto";        // --expert-cache
     public string Prefill { get; set; } = "auto";            // --prefill
+    // —— 采样六格（2026-12-08）——
+    // 落点不是 args，是运行产物 <tag>.json 的 `"sampling"` 块（Strata 的采样默认就住那儿，服务端启动时读一次：
+    // `sampling_defaults_from_config` → 请求没带采样时用它）。留空 = **这个键不写** = 回落到模板里那一份 / 模型卡默认；
+    // 模板里本来就有的键不会被删（壳只覆盖它自己填过的那几格）。改动要「停止 → 启动」才生效（实测：服务跑着改配置不认）。
+    // 生效面 = 请求自己没带采样的客户端；客户端显式传 temperature 等仍以客户端为准。
+    // 名字不带 Strata 前缀：`strata_models.ini` 一个模型一段、段里已有 Context / Kv / Spec 那一套无前缀键，
+    // 这六格与它们同一张表（`ModelOwnedKeys`），带前缀反而成了段里的异类。
+    public string Temperature { get; set; } = "";             // sampling.temperature
+    public string TopP { get; set; } = "";                    // sampling.top_p
+    public string TopK { get; set; } = "";                    // sampling.top_k（引擎上限 64，超了不静默截断，写前就拦）
+    public string MinP { get; set; } = "";                    // sampling.min_p
+    public string PresencePenalty { get; set; } = "";         // sampling.presence_penalty（服务端翻成 penalty_present）
+    public string RepeatPenalty { get; set; } = "";           // sampling.repetition_penalty（服务端翻成 penalty_repeat）
     // （原 LowRam/--mmap-experts：2026-10-04 DEC-075 整链删除——界面上没有「低内存模式」了，
     //  ini 里旧键读不认、随下次保存自然消失；配置 args 里自带 --mmap-experts 则原样透传）
     public string Vision { get; set; } = "gpu";              // none / gpu / cpu（模型没配视觉时不可用）
     public string VramReserveMib { get; set; } = "700";      // --vram-reserve-mib
     public string ArenaPinGib { get; set; } = "";            // STRATA_ARENA_PIN_GIB；留空 = 沿用配置里的值（不覆盖），填值才写入
     public bool HeadLate { get; set; } = false;              // STRATA_HEAD_LATE（回旧加载位置，仅 A/B 用）
-    // Qwen4 Loop（2 steps）：只 qwen4-35b-a3b-balanced / -ud-q4_k_xl 两件出面。三态字符串（DEC-236）：
+    // Qwen4 Loop（2 steps）：qwen4-35b-a3b 一族（族前缀）出面，裸 tag 与别族不出面（DEC-241）。三态字符串（DEC-236）：
     // 空 = 跟随模板（模板有 qwen4_loop 就带、没有就不带）；on = 强制写 qwen4_loop；off = 强制删该键。
     // 只落 [Current]、不进 17 格（那 17 格有 Length==17 硬断言）；物化写产物、不碰 D:\Strata 家底。
     // 值不用 bool 是留出"跟随模板"这一档 —— 他实测两份配置都加了 qwen4_loop，默认就照模板走、不被壳盖掉。
     public string Qwen4Loop { get; set; } = "";
+    // Qwen4 的草稿数（DEC-242）：qwen4 一族**真管草稿窗口**的是配置顶层的 `qwen4_mtp_spec`，不是 args 里的 `--spec`
+    //（那个只是"没有 MTP 时的下限"，引擎要求 >= 2）。这一格与 `Spec` **共用界面那一格**「投机解码」：
+    // qwen4 显示/写它，别族仍走 `Spec` → `--spec`（别族行为一个字不变）。
+    // 空串 = 跟随模板（模板的 `qwen4_mtp_spec`），模板也没有就按 3（SETUP 的默认值）。
+    // 名字不带 Strata 前缀、进 `ModelOwnedKeys`：家在 `strata_models.ini` 该模型那一段（跟着模型走）。
+    public string Qwen4MtpSpec { get; set; } = "";
     public string Parallel { get; set; } = "1";              // Strata 的并发请求数（0.1.66 起）：配置的 parallel，服务端翻成引擎的 --batch N；1 = 一次一条，单卡不拆层最多 8；留空 = 不写
     public string ExtraArgs { get; set; } = "";              // 原样追加到 Strata 引擎参数末尾
     public string ReasoningEffort { get; set; } = "";        // 共享默认思考档（2026-10-04）：none / low / medium / high；留空 = 不写（聊天页里设的照旧）。写进运行配置同名的 <tag>.shared-settings.json

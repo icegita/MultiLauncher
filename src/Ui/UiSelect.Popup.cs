@@ -44,9 +44,20 @@ internal sealed partial class DarkSelect : Control
         public event Action? Cancelled;
 
         // 不抢主窗激活：这样展开/收起全程不动主窗的 z 序（老做法收起后主窗被露到后面，见 BUG-009）
+        // CS_DROPSHADOW：弹窗填色与页面同为 Card（#232323），没有投影/描边时"贴在页面里"，看起来就是一整块。
+        // 边界的九成来自**层次**，所以先跟系统要一层投影（DWM 免费给，零依赖、不增加一字节体积）；
+        // 描边在 OnPaint 里另行补一条——远程桌面/经典主题下 DWM 合成关掉时投影会消失，那时只剩描边兜底。
+        const int CS_DROPSHADOW = 0x0002_0000;
+
         protected override CreateParams CreateParams
         {
-            get { var cp = base.CreateParams; cp.ExStyle |= WS_EX_NOACTIVATE; return cp; }
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_NOACTIVATE;
+                cp.ClassStyle |= CS_DROPSHADOW;
+                return cp;
+            }
         }
         protected override bool ShowWithoutActivation => true;
         internal bool NonActivating => (CreateParams.ExStyle & WS_EX_NOACTIVATE) != 0 && ShowWithoutActivation;
@@ -68,11 +79,52 @@ internal sealed partial class DarkSelect : Control
         readonly int _itemH, _headH, _sepH, _pad;
         readonly Font _itemFont, _rightFont, _headFont;
         readonly Size _wantSize;
+        readonly Color _outline;            // 连体轮廓的色（与收起框同一个 BorderColor，由 DarkSelect 传进来）
         int _selected, _hover = -1, _top;
+        bool _above;                        // 列表在框上方展开：轮廓要反过来（上圆角、底不封）
+        Region? _shape;                     // 圆角裁形（与画出来的轮廓同一支路径）
 
-        public DropForm(IReadOnlyList<DarkItem> items, int selected, int width, int maxHeight, int dpi)
+        // 描线与裁形共用同一支路径（改形状不会两边说不到一起），但**矩形不同**：
+        //   · 描线用 (W-1, H-1)：1px 笔正好落在最后一格像素上（与收起框同一个口径）；
+        //   · 裁形用 (W, H) 再**外扩 1px、半径 +1**：Region 的右/下边界是开区间（用 W-1/H-1 会把右竖线与
+        //     底边整条切掉），而且 SetWindowRgn 是**二值**裁剪 —— 边界正好压在描边上，会把抗锯齿那一半切掉，
+        //     底部两角又变回像素阶梯（用户 2026-12-14 第三轮实拍：顶部平滑、底部毛边）。
+        GraphicsPath ShapePath(bool forRegion)
+        {
+            var r = ClientRectangle;
+            int radius = UiTheme.S(this, 8);
+            if (forRegion)
+            {
+                r.Inflate(1, 1);
+                return UiTheme.OpenOutline(r, radius + 1, openBottom: _above, close: true);
+            }
+            r.Width -= 1; r.Height -= 1;
+            return UiTheme.OpenOutline(r, radius, openBottom: _above, close: false);
+        }
+
+        void ApplyShape()
+        {
+            if (ClientSize.Width <= 4 || ClientSize.Height <= 4) return;
+            var old = _shape;
+            using (var p = ShapePath(forRegion: true)) _shape = new Region(p);
+            Region = _shape;
+            old?.Dispose();
+        }
+
+        // 显示后系统/DPI 还会改尺寸（ReassertSize 钉回来），Region 必须跟着重算
+        protected override void OnClientSizeChanged(EventArgs e) { base.OnClientSizeChanged(e); ApplyShape(); }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing) { _shape?.Dispose(); _shape = null; }
+        }
+
+        public DropForm(IReadOnlyList<DarkItem> items, int selected, int width, int maxHeight, int dpi,
+            Color? outline = null)
         {
             _items = items.ToArray();
+            _outline = outline ?? UiTheme.Border;   // 自检里直接 new（不经过 DarkSelect）时退回 Border 这一档
             _selected = selected;
             int S(int px) => (int)Math.Round(px * dpi / 96.0);
             _itemH = S(28); _headH = S(20); _sepH = S(9); _pad = S(6);
@@ -104,6 +156,14 @@ internal sealed partial class DarkSelect : Control
                 int listH = ClientSize.Height;
                 if (y + HeightOf(_items[_selected]) > listH) _top = y + HeightOf(_items[_selected]) - listH + _pad;
             }
+        }
+
+        // 展开方向决定"圆角在哪一端"：在框上方展开时圆角朝上、与框相接的底边不画（轮廓整个反过来）。
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal bool Above
+        {
+            get => _above;
+            set { if (_above == value) return; _above = value; ApplyShape(); Invalidate(); }
         }
 
         int HeightOf(DarkItem it) => it.Kind switch
@@ -221,6 +281,9 @@ internal sealed partial class DarkSelect : Control
         {
             var g = e.Graphics;
             g.Clear(UiTheme.Card);
+            // 圆角与行高亮必须抗锯齿：默认 None 下底部那两段弧是一格一格的阶梯，而收起框（DarkSelect）是 AA 的，
+            // 拼成一条轮廓后上下两半的平滑度差得一眼就看出来（用户 2026-12-14 第三轮实拍点名）。
+            g.SmoothingMode = SmoothingMode.AntiAlias;
 
             int cur = _pad - _top;
             int rowW = ClientSize.Width;      // 用 ClientSize 而不是 Width：显示后窗口可能被系统/DPI 再改一次宽度
@@ -251,12 +314,18 @@ internal sealed partial class DarkSelect : Control
                 {
                     var rr = new Rectangle(_pad - 2, row.Top + 1, rowW - (_pad - 2) * 2, row.Height - 2);
                     using var path = UiTheme.RoundRect(rr, (int)Math.Round(6 * DeviceDpi / 96.0));
-                    using var brush = new SolidBrush(isHover ? UiTheme.Input : Color.FromArgb(0x1B, 0x3A, 0x2A));
-                    g.FillPath(brush, path);
+                    // 选中不再描第二圈绿（连体方案的配套）：外层轮廓已经是 Brand，行上再来一圈绿会互相削弱——
+                    // 两个信号必须分开："整个控件开着"（外轮廓）与"这一行是当前值"（填充 + 左侧绿标）。
+                    // 悬停过选中行时也保持选中色：去掉描边后若被 Input 盖掉，选中就看不出来了。
+                    using (var brush = new SolidBrush(isSel ? Color.FromArgb(0x1B, 0x3A, 0x2A) : UiTheme.Input))
+                        g.FillPath(brush, path);
                     if (isSel)
                     {
-                        using var pen = new Pen(UiTheme.Brand, 1f);
-                        g.DrawPath(pen, path);
+                        int mw = Math.Max(2, UiTheme.S(this, 2));
+                        int my = UiTheme.S(this, 5);
+                        using var mark = new Pen(UiTheme.Brand, mw);
+                        int mx = rr.X + mw / 2;
+                        g.DrawLine(mark, mx, rr.Y + my, mx, rr.Bottom - my);
                     }
                 }
 
@@ -268,6 +337,13 @@ internal sealed partial class DarkSelect : Control
                     it.Enabled ? UiTheme.Text : UiTheme.TextMuted,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             }
+
+            // 外框：与收起框拼成**一条**轮廓（见 UiTheme.OpenOutline）。列表这半边只画两侧 + 圆角那一端，
+            // 与框相接的那条边**不画**——有那条线，框和列表就成了两个独立个体（用户 2026-12-14 实跑反馈）。
+            // 行高亮起于 _pad-2、左右各留 4px，压不到这条线，所以放在最后画也不会被覆盖。
+            using (var outline = ShapePath(forRegion: false))
+            using (var pen = new Pen(_outline, 1f))
+                g.DrawPath(pen, outline);
         }
     }
 }

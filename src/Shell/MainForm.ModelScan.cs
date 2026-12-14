@@ -87,20 +87,47 @@ public partial class MainForm
         return list;
     }
 
-    /// <summary>DEC-236：哪些模型出面「Loop（2 步）」开关 —— qwen4-35b-a3b 的两档（balanced / ud-q4_k_xl）。
-    /// 与 tag 全等、不分大小写；别的一族（iq3_s / swift）不出面。判据只认 tag，不读配置文件 —— 显示条件与
-    /// 「模板里有没有 qwen4_loop 键」解耦（否则他现在这份模板没键、开关就永远不露脸）。</summary>
+    /// <summary>DEC-236：哪些模型出面「Loop（2 步）」开关 —— qwen4-35b-a3b 这一族的每一份配置：.strata 的三档
+    /// （compact / balanced / ultra）、Unsloth 的 UD 各档、ISTA-DASLab 的 GSQ-RCO 各档。判据按族前缀（`qwen4-35b-a3b-`
+    /// 加档位后缀）、不分大小写；裸 tag `qwen4-35b-a3b` 与别族（iq3_s / swift）不出面。
+    /// 引擎侧的 Loop 是按模型架构给的（qwen4_family.LOOP_READY：GGUF 的每一档在 CUDA 上都是 True），所以按族判定
+    /// 不会露出一个跑不了的开关。判据只认 tag，不读配置文件 —— 显示条件与「模板里有没有 qwen4_loop 键」解耦
+    /// （否则他现在这份模板没键、开关就永远不露脸）。</summary>
     internal static bool IsQwen4LoopModel(string tag) =>
-        tag.Equals("qwen4-35b-a3b-balanced", StringComparison.OrdinalIgnoreCase)
-        || tag.Equals("qwen4-35b-a3b-ud-q4_k_xl", StringComparison.OrdinalIgnoreCase);
+        tag.StartsWith("qwen4-35b-a3b-", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>DEC-237：qwen4 两件的通用判定（思考档位也按这一组 tag 换表，与 Loop 那枚同一族）。</summary>
+    /// <summary>DEC-237：qwen4 一族的通用判定（思考档位也按这一组 tag 换表，与 Loop 那枚同一族）。</summary>
     internal static bool IsQwen4Model(string tag) => IsQwen4LoopModel(tag);
 
     // DEC-238 自检出口：读 / 拨那枚 Loop 开关。走真实的 CheckedChanged 链（`_qwen4LoopTouched` 照常置位），
     // 不另开一条"直接写值"的后门 —— 否则自检测的就不是用户那一击。
     internal bool Qwen4LoopSwitchCheckedForTest => _swQwen4Loop.Checked;
     internal void SetQwen4LoopForTest(bool on) => _swQwen4Loop.Checked = on;
+
+    // ---- DEC-242：qwen4 的「投机解码」格 = 草稿数（产物顶层的 qwen4_mtp_spec） ----
+    // 文案只有一个家：高级区 AddAdv 的提示与"置灰时换的那一句"都取这里，别在别处另抄一份。
+    internal const string SpecTip = "--spec/qwen4_mtp_spec：MTP 每轮草稿 token 数（qwen4 写进 qwen4_mtp_spec；没有 MTP 时这一格置灰）";
+    internal const string SpecGreyTip = "Loop 开着时 MTP 不工作，草稿数不生效";
+
+    /// <summary>这一格此刻该不该置灰。三个触发点都要重算（ApplySettings 推视图 / Loop 开关那一拨 / 切模型）：
+    /// · 别族（iq3_s / swift-*）永远可编辑 —— 行为一个字不变；
+    /// · qwen4：Loop 开着、或模板 `qwen4_mtp_mode = "off"` → 不可编辑（这时候真正管草稿数的那条路不成立）。
+    /// 「Loop 开着」读**开关当前面**，不读 Settings：空档下开关的亮灭本来就按"模板有没有 qwen4_loop"推出来，
+    /// 而拨了没保存时 `_config.Current` 里还是旧的三态值（读它会让置灰慢一拍）。</summary>
+    void RefreshQwen4SpecUi()
+    {
+        var tag = SelectedTag();
+        bool grey = IsQwen4Model(tag)
+            && (_swQwen4Loop.Checked || Qwen4MtpModeOff(_config.Current.Root, tag));
+        if (_txtSpec.Enabled == grey) _txtSpec.Enabled = !grey;   // UserPaint 控件 Enabled 变化不保证重绘（DEC-020 的教训）
+        Tip.Set(_txtSpec, grey ? SpecGreyTip : SpecTip);
+    }
+
+    // 自检出口：「投机解码」格的读写 / 可编辑态 / 当前提示。写走真实 TextChanged 链（`_qwen4MtpSpecTouched` 照常置位）。
+    internal string SpecBoxForTest => _txtSpec.Text;
+    internal void SetSpecForTest(string v) => _txtSpec.Text = v;
+    internal bool SpecBoxEnabledForTest => _txtSpec.Enabled;
+    internal string SpecTipForTest => Tip.TextOf(_txtSpec);
 
     /// <summary>「已下载但未配置」的认法（DEC-234）：**一个模型目录可以对应多个量化档**。
     /// qwen4 那一族是 `models\qwen4-35b-a3b\` 一个目录，配置却是 `strata-qwen4-35b-a3b-balanced.json` /
@@ -298,6 +325,7 @@ public partial class MainForm
         // 守卫：构造早期（BuildAdvancedItems 之前）这里还没有开关表，空排一次会把高度设成 0。
         if (_advStrataToggles.Count > 0) _advStrata.Height = AdvLayout(_advStrata);
         SetReasoningItemsFor(SelectedTag());   // DEC-237：思考档位换表（qwen4 = effort 四档）
+        RefreshQwen4SpecUi();                  // DEC-242：「投机解码」格按新 tag 重算可编辑态（qwen4 / 别族 / Loop）
         var m = SelectedModel();
         if (m is null)
         {
@@ -566,8 +594,12 @@ public partial class MainForm
         if (!ReadKnobsFromModel(s.Root, tag, s)) return false;     // 模板读不到（换目录 / 删了配置）：保持原值
         if (snap is not null) ApplyModelFields(snap, s);
         // 「没有快照时思考档位必须归零」(DEC-064 那一格) 现在由上面的默认打底统一兜住，不再单独写。
-        ApplySettings(s);
+        // DEC-242：家底**先**同步回 `_config.Current`、再推视图。`CollectSettings` 是从这份内存值起手的，
+        // 而 qwen4 那一格不再把 `_txtSpec` 收进 `Spec`（真家在产物顶层的 `qwen4_mtp_spec`、由另一个字段承接），
+        // 顺序反过来时 ApplySettings 里那次 MarkParamsSaved 会用**上一件**的 --spec 算基线，
+        // 换完模型立刻冒出一个他从没改过的假差异（DEC-122③ 那条判据当场红）。
         ApplyModelFields(s, _config.Current);          // 家底与 tag 一起走，两者不再可能各说各话
+        ApplySettings(s);
         // DEC-122③：这一族键的家已经搬出 [Current]（DEC-206/210 起落 strata_models.ini 的该段），[Current] 里那份副本退役之后，
         // "磁盘上那一份"的基准只能从记录取 —— 不这么做，关窗的「写进去 / 丢弃」就会列出十几行他从没改过的假差异。
         SyncModelBaselineFromRecord(tag);

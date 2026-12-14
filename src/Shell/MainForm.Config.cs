@@ -111,6 +111,12 @@ public partial class MainForm
     // 置位在 CheckedChanged（_applying 期间推视图不算），复位只在 ApplySettings 与「保存」成功那一趟。
     bool _qwen4LoopTouched;
 
+    // DEC-242：同一个"人改过没有"的手感套在 qwen4 的草稿数上 —— 这一格平时显示的是"ini → 模板 → 3"的兜底值，
+    // 没改过就**不许**把这个兜底值钉进 ini（否则模板以后改 qwen4_mtp_spec，壳还拿旧数压着它）。
+    // 置位在 `_txtSpec` 的 TextChanged（`_applying` 期间推视图不算）；复位同 `_qwen4LoopTouched`：
+    // ApplySettings 推视图那一趟 + 「保存」成功那一趟。
+    bool _qwen4MtpSpecTouched;
+
     // 界面 -> Settings（B 段：卡2 通用行是"激活模块的视图"——只收集当前激活模块那一侧；
     // Strata 高级区与 llama 高级区各是独立控件，永远收集）
     Settings CollectSettings()
@@ -124,10 +130,24 @@ public partial class MainForm
         s.Gpu = _txtGpu.Text.Trim();
         s.LayerSplit = _txtLayerSplit.Text.Trim();
         s.KvResident = _swKvRes.Checked;
-        s.Spec = _txtSpec.Text.Trim();
+        // DEC-242：qwen4 一族这一格显示/收集的是 `Qwen4MtpSpec`（真管草稿窗口的 qwen4_mtp_spec）——
+        // args 里那个 `--spec` 只是"没有 MTP 时的下限"，绝不能被这一格改写，所以 qwen4 下 `s.Spec` 原样留着。
+        // 与 Loop 同一套手感：人改过才收；没改过就保持空串（= 跟随模板，兜底值 3 不落盘）。
+        if (IsQwen4Model(SelectedTag()))
+        {
+            if (_qwen4MtpSpecTouched) s.Qwen4MtpSpec = _txtSpec.Text.Trim();
+        }
+        else s.Spec = _txtSpec.Text.Trim();
         s.SpecMinP = _txtSpecMinP.Text.Trim();
         s.ExpertCache = _txtExpertCache.Text.Trim();
         s.Prefill = _txtPrefill.Text.Trim();
+        // 采样六格（2026-12-08）：物化时写进产物 sampling 块；留空 = 那个键不写
+        s.Temperature = _txtSamplingTemp.Text.Trim();
+        s.TopP = _txtSamplingTopP.Text.Trim();
+        s.TopK = _txtSamplingTopK.Text.Trim();
+        s.MinP = _txtSamplingMinP.Text.Trim();
+        s.PresencePenalty = _txtSamplingPresence.Text.Trim();
+        s.RepeatPenalty = _txtSamplingRepeat.Text.Trim();
         s.Vision = VisionValue();
         s.VramReserveMib = _txtVramReserve.Text.Trim();
         s.ArenaPinGib = _txtArenaPin.Text.Trim();
@@ -185,6 +205,7 @@ public partial class MainForm
         // DEC-238：推视图 = 一次全新呈现，Loop 那格回到"没拨过"（之后没再拨就不覆盖 Qwen4Loop 的三态值）。
         // 只在这里和「保存」成功那一趟复位 —— MarkParamsSaved 还会被模式条那条路调用，那里复位会把没保存的拨动悄悄吞掉。
         _qwen4LoopTouched = false;
+        _qwen4MtpSpecTouched = false;     // DEC-242：同上，推视图 = 这一格回到"没改过"（兜底值不钉进 ini）
         _routeModeStrata = s.WakeOnRequest;
         _routeModeLlama = s.LlamaRouteMode;
         RefreshModeLabel();
@@ -194,10 +215,16 @@ public partial class MainForm
         _txtGpu.Text = s.Gpu;
         _txtLayerSplit.Text = s.LayerSplit;
         _swKvRes.Checked = s.KvResident;
-        _txtSpec.Text = s.Spec;
+        _txtSpec.Text = IsQwen4Model(s.Model) ? Qwen4MtpSpecFor(s) : s.Spec;   // DEC-242：qwen4 这一格 = 草稿数
         _txtSpecMinP.Text = s.SpecMinP;
         _txtExpertCache.Text = s.ExpertCache;
         _txtPrefill.Text = s.Prefill;
+        _txtSamplingTemp.Text = s.Temperature;
+        _txtSamplingTopP.Text = s.TopP;
+        _txtSamplingTopK.Text = s.TopK;
+        _txtSamplingMinP.Text = s.MinP;
+        _txtSamplingPresence.Text = s.PresencePenalty;
+        _txtSamplingRepeat.Text = s.RepeatPenalty;
         SetVision(s.Vision);
         SetReasoningItemsFor(s.Model);        // DEC-237：先按模型换表，再选值（换表会清空当前选中）
         SetReasoning(s.ReasoningEffort);
@@ -247,6 +274,7 @@ public partial class MainForm
         var tag = ActiveView.TagOf(s);
         SelectModel(tag);
         PushCard2ForActiveModule(s);
+        RefreshQwen4SpecUi();   // DEC-242：「投机解码」那一格该不该置灰 —— 必须排在 SelectModel 之后（读当前 tag）
         _applying = false;
         RefreshStatusUi();      // 灯/PID/端口/按钮随激活模块刷新（SelectModel 是恢复路径，不走选中事件）
         if (commitBaseline) MarkParamsSaved();     // 推视图即「已保存」基线（启动 / 换模型都经过这里；DEC-074）

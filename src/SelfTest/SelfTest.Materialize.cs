@@ -166,7 +166,13 @@ internal static partial class SelfTest
                 W("改后 args: " + string.Join(" ", a2));
                 Check("改后：--max-context = 262144", Value(a2, "--max-context") == "262144");
                 Check("改后：--kv = q4_0 且 --kv-resident = 32768", Value(a2, "--kv") == "q4_0" && Value(a2, "--kv-resident") == "32768");
-                Check("改后：--spec / --spec-min-p", Value(a2, "--spec") == "6" && Value(a2, "--spec-min-p") == "0.35");
+                // DEC-242：qwen4 一族的 --spec / --spec-min-p 归引擎接管（引擎按 MTP 状态剥了重写），
+                // 产物里原样保留**模板**那两个值；别族照旧 = 界面值。
+                bool q4Target = MainForm.IsQwen4Model(target.Tag);
+                Check("改后：--spec / --spec-min-p", q4Target
+                    ? Value(a2, "--spec") == Value(baseArgs, "--spec") && Value(a2, "--spec-min-p") == Value(baseArgs, "--spec-min-p")
+                    : Value(a2, "--spec") == "6" && Value(a2, "--spec-min-p") == "0.35",
+                    "--spec=" + (Value(a2, "--spec") ?? "无") + " / --spec-min-p=" + (Value(a2, "--spec-min-p") ?? "无"));
                 Check("改后：--expert-cache / --prefill", Value(a2, "--expert-cache") == "4096" && Value(a2, "--prefill") == "2048");
                 Check("改后：视觉关闭时无 --vision、config 无 vision", !a2.Contains("--vision") && n2?["vision"] is null);
                 Check("改后：附加参数原样追加在末尾", a2.Count >= 2 && a2[^2] == "--my-flag" && a2[^1] == "7");
@@ -338,16 +344,18 @@ internal static partial class SelfTest
             ExtraOverlayChecks();
             Qwen4LoopChecks();
             Qwen4LoopSaveChecks();
+            Qwen4MtpSpecChecks();
     }
 
     /// <summary>DEC-236：Qwen4 Loop（2 steps）三态 —— 只认 qwen4 两件、默认跟随模板、on/off 只改产物不碰家底。
     /// 全部喂样本、只碰 data\tmp 的临时文件，不读写他的真配置。</summary>
     internal static void Qwen4LoopChecks()
     {
-        // 1. tag 判定：两件 qwen4 出面，别族一律不出面；大小写不敏感。
-        Check("DEC-236① Loop 开关只 qwen4 两件出面（别族不出面，大小写不敏感）",
+        // 1. tag 判定：qwen4 一族的每一档都出面，裸 tag 与别族一律不出面；大小写不敏感。
+        Check("DEC-236① Loop 开关按 qwen4 一族出面（裸 tag 与别族不出面，大小写不敏感）",
             MainForm.IsQwen4LoopModel("qwen4-35b-a3b-balanced")
             && MainForm.IsQwen4LoopModel("QWEN4-35B-A3B-UD-Q4_K_XL")
+            && MainForm.IsQwen4LoopModel("qwen4-35b-a3b-gsq-rco-iq3_xxs")
             && !MainForm.IsQwen4LoopModel("iq3_s")
             && !MainForm.IsQwen4LoopModel("swift-iq3_xxs")
             && !MainForm.IsQwen4LoopModel("qwen4-35b-a3b"));
@@ -527,7 +535,181 @@ internal static partial class SelfTest
         }
     }
 
-    /// <summary>C（2026-10-22，方案 §8 第 1 批）：手加键覆盖层的读取与合并 —— 判据 1~3。
+    /// <summary>DEC-242：qwen4 的「投机解码」格 = 草稿数（产物顶层的 `qwen4_mtp_spec`），并按 MTP 工不工作置灰。
+    /// 全部喂样本 + `data\tmp` 里的临时家底 / ini；不读也不写他的真配置。别族那几条同样钉住 —— 那边行为一个字不许变。</summary>
+    internal static void Qwen4MtpSpecChecks()
+    {
+        var md = MainForm.Scratch("selftest-qwen4-mtp-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(md);
+        const string tagMtp = "qwen4-35b-a3b-mtpfix";     // MTP 工作：模板没有 qwen4_loop、mtp_mode 不是 off
+        const string tagLoop = "qwen4-35b-a3b-loopfix";   // Loop 开：模板带 qwen4_loop
+        const string tagOff = "qwen4-35b-a3b-mtpofffix";  // 模板 qwen4_mtp_mode = off
+        const string tagNoKey = "qwen4-35b-a3b-nokeyfix"; // 老配置兜底：模板没有 qwen4_mtp_spec
+        const string tagFive = "qwen4-35b-a3b-fivefix";   // 模板自己写了 5（界面该显示 5）
+        const string tagOther = "fixture-iq3_s";          // 别族样本
+        // 模板一律带 --spec 2（GGUF 的"没有 MTP 时的下限"，SETUP 那份实测就是这个数）
+        string Tpl(string extra) =>
+            "{\"model_name\":\"m\"" + extra + ",\"args\":[\"--max-context\",\"131072\",\"--spec\",\"2\"]}";
+        File.WriteAllText(Path.Combine(md, "strata-" + tagMtp + ".json"), Tpl(",\"qwen4_mtp_spec\":3"));
+        File.WriteAllText(Path.Combine(md, "strata-" + tagLoop + ".json"),
+            Tpl(",\"qwen4_mtp_spec\":3,\"qwen4_loop\":\"F:\\\\x\\\\Loop.safetensors\""));
+        File.WriteAllText(Path.Combine(md, "strata-" + tagOff + ".json"), Tpl(",\"qwen4_mtp_spec\":3,\"qwen4_mtp_mode\":\"off\""));
+        File.WriteAllText(Path.Combine(md, "strata-" + tagNoKey + ".json"), Tpl(""));
+        File.WriteAllText(Path.Combine(md, "strata-" + tagFive + ".json"), Tpl(",\"qwen4_mtp_spec\":5"));
+        File.WriteAllText(Path.Combine(md, "strata-" + tagOther + ".json"),
+            "{\"model_name\":\"m\",\"args\":[\"--max-context\",\"131072\",\"--spec\",\"4\"]}");
+        Settings Sample(string model, string own, string spec = "4") => new()
+        {
+            Root = md, Model = model, Port = "8080", Host = "127.0.0.1", Context = "131072",
+            Spec = spec, SpecMinP = "0.5", ExpertCache = "auto", Prefill = "auto",
+            Vision = "none", VramReserveMib = "700", Qwen4MtpSpec = own,
+        };
+        bool Effective(Settings s, out JsonObject? node)
+        {
+            node = null;
+            if (!MainForm.BuildEffectiveConfig(s, out var eff, out _)) return false;
+            node = JsonNode.Parse(File.ReadAllText(eff)) as JsonObject;
+            return node is not null;
+        }
+        string SpecOf(JsonObject? o) => o?["qwen4_mtp_spec"]?.ToJsonString() ?? "无";
+        try
+        {
+            // ① 显示值：ini 填过 → 用它；没填 → 模板的；模板也没有 → 3（只作兜底，不等于落盘）
+            Check("DEC-242① 这一格的显示值：ini 填过的优先、没填读模板的 qwen4_mtp_spec、模板也没有就 3",
+                MainForm.Qwen4MtpSpecFor(Sample(tagMtp, "")) == "3"
+                && MainForm.Qwen4MtpSpecFor(Sample(tagMtp, "4")) == "4"
+                && MainForm.Qwen4MtpSpecFor(Sample(tagFive, "")) == "5"
+                && MainForm.Qwen4MtpSpecFor(Sample(tagNoKey, "")) == "3",
+                $"mtp='{MainForm.Qwen4MtpSpecFor(Sample(tagMtp, ""))}' 填4='{MainForm.Qwen4MtpSpecFor(Sample(tagMtp, "4"))}'"
+                + $" five='{MainForm.Qwen4MtpSpecFor(Sample(tagFive, ""))}' nokey='{MainForm.Qwen4MtpSpecFor(Sample(tagNoKey, ""))}'");
+
+            // ② 平面谓词穷举：Loop 开 / mtp_mode=off / 别族 三种"不生效"，只有第四种生效
+            Check("DEC-242② MTP 工不工作 = qwen4 且 Loop 没开 且 模板 mtp_mode 不是 off（别族一律不适用）",
+                MainForm.Qwen4MtpWorks(Sample(tagMtp, "5"))
+                && !MainForm.Qwen4MtpWorks(Sample(tagLoop, "5"))
+                && !MainForm.Qwen4MtpWorks(Sample(tagOff, "5"))
+                && !MainForm.Qwen4MtpWorks(Sample(tagOther, "5", "4")));
+
+            // ③ MTP 工作 + 界面填 5 → 产物 qwen4_mtp_spec = 5，且 args 的 --spec 仍是模板原值 2
+            Check("DEC-242③ qwen4 + MTP 工作：填 5 → 产物 qwen4_mtp_spec = 5，args 里的 --spec 仍等于模板原值（2）",
+                Effective(Sample(tagMtp, "5", "9"), out var mtpOn)
+                && mtpOn!["qwen4_mtp_spec"]?.GetValue<int>() == 5
+                && Value(ArgList(mtpOn), "--spec") == "2",    // 界面上 Spec=9 不许影响 args
+                "qwen4_mtp_spec=" + SpecOf(mtpOn) + " --spec=" + (Value(ArgList(mtpOn), "--spec") ?? "无"));
+
+            // ④ 没改过（空串）→ 一个字不动，模板的 3 原样在产物里
+            Check("DEC-242④ qwen4 + MTP 工作但这一格没改过（空串）：产物保持模板的 3（兜底值不落盘）",
+                Effective(Sample(tagMtp, ""), out var untouched) && untouched!["qwen4_mtp_spec"]?.GetValue<int>() == 3,
+                "qwen4_mtp_spec=" + SpecOf(untouched));
+
+            // ⑤ Loop 开（MTP 不工作）：填 5 也不写，模板的 3 原样留着；--spec 仍 2
+            Check("DEC-242⑤ qwen4 + Loop 开：填 5 也不写（产物 qwen4_mtp_spec 与模板一致）、--spec 仍 2",
+                Effective(Sample(tagLoop, "5"), out var loopOn)
+                && loopOn!["qwen4_mtp_spec"]?.GetValue<int>() == 3
+                && Value(ArgList(loopOn), "--spec") == "2"
+                && loopOn["qwen4_loop"] is not null,
+                "qwen4_mtp_spec=" + SpecOf(loopOn) + " --spec=" + (Value(ArgList(loopOn), "--spec") ?? "无"));
+
+            // ⑥ 模板 mtp_mode=off（MTP 不工作）：填 5 同样不写
+            Check("DEC-242⑥ qwen4 + 模板 qwen4_mtp_mode=off：填 5 也不写（产物仍是模板的 3）",
+                Effective(Sample(tagOff, "5"), out var mtpOff) && mtpOff!["qwen4_mtp_spec"]?.GetValue<int>() == 3,
+                "qwen4_mtp_spec=" + SpecOf(mtpOff));
+
+            // ⑦ 别族：界面的 Spec 6 → 产物 --spec = 6；这一格填了 5 也不算数（产物里没有 qwen4_mtp_spec）
+            Check("DEC-242⑦ 别族（非 qwen4）：填 6 → 产物 args 的 --spec = 6，且产物里没有 qwen4_mtp_spec",
+                Effective(Sample(tagOther, "5", "6"), out var other)
+                && Value(ArgList(other), "--spec") == "6" && other!["qwen4_mtp_spec"] is null,
+                "qwen4_mtp_spec=" + SpecOf(other) + " --spec=" + (Value(ArgList(other), "--spec") ?? "无"));
+
+            // ⑧ 校验：qwen4 的草稿数必须是 >= 2 的整数（填 1 / 非数字都拒，话里点明"至少 2、默认 3"）
+            Check("DEC-242⑧ qwen4 的草稿数不是 >= 2 的整数就拒收（错误里点明「至少 2（默认 3）」）",
+                Rejects(Sample(tagMtp, "1"), "草稿数") && Rejects(Sample(tagMtp, "abc"), "草稿数"),
+                "填 1=" + (MainForm.BuildEffectiveConfig(Sample(tagMtp, "1"), out _, out var e1) ? "放过了" : e1)
+                + "｜填 abc=" + (MainForm.BuildEffectiveConfig(Sample(tagMtp, "abc"), out _, out var e2) ? "放过了" : e2));
+        }
+        finally
+        {
+            foreach (var t in new[] { tagMtp, tagLoop, tagOff, tagNoKey, tagFive, tagOther })
+            { try { File.Delete(MainForm.EffectiveConfigPath(t)); } catch { } }
+            try { Directory.Delete(md, true); } catch { /* 清不掉不影响结论 */ }
+        }
+
+        // ---- 界面那一头：显示值 / 置灰 / 提示 / 人改过才收 ----
+        var ui = MainForm.Scratch("selftest-qwen4-mtp-ui-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(ui);
+        var iniBak = MainForm.ConfigPathForTest;
+        var runBak = MainForm.RunConfigDirOverrideForTest;
+        var scratchIni = Path.Combine(ui, "MultiLauncher.ini");
+        MainForm? f = null;
+        var rootBak = "";
+        try
+        {
+            File.WriteAllText(Path.Combine(ui, "strata-" + tagMtp + ".json"), Tpl(",\"qwen4_mtp_spec\":3"));
+            File.WriteAllText(Path.Combine(ui, "strata-" + tagOff + ".json"), Tpl(",\"qwen4_mtp_spec\":3,\"qwen4_mtp_mode\":\"off\""));
+            File.WriteAllText(Path.Combine(ui, "strata-" + tagNoKey + ".json"), Tpl(""));
+            File.WriteAllText(Path.Combine(ui, "strata-" + tagOther + ".json"),
+                "{\"model_name\":\"m\",\"args\":[\"--max-context\",\"131072\",\"--spec\",\"4\"]}");
+            File.WriteAllText(scratchIni, "[Current]\nRoot=" + ui + "\n");
+            MainForm.UseTempConfigForTest(scratchIni);
+            var myRun = Path.Combine(ui, "run");
+            Directory.CreateDirectory(myRun);
+            MainForm.UseTempRunConfigDirForTest(myRun);
+            f = new MainForm();
+            f.CreateControl();
+            rootBak = f.GetRootForTest();
+            f.SetRootForTest(ui);
+            f.RefreshModelsForTest(MainForm.StrataKey);
+
+            // ⑨ 切到 qwen4（MTP 工作）：格子显示 3、可编辑、提示是原文案
+            f.SelectModelForTest(tagMtp);
+            Check("DEC-242⑨ 切到 qwen4（MTP 工作）：这一格显示模板的 3、可编辑、提示是原文案",
+                f.SelectedTagForTest == tagMtp && f.SpecBoxForTest == "3"
+                && f.SpecBoxEnabledForTest && f.SpecTipForTest == MainForm.SpecTip,
+                $"选中={f.SelectedTagForTest} 格子=「{f.SpecBoxForTest}」可编辑={f.SpecBoxEnabledForTest} 提示=「{f.SpecTipForTest}」");
+
+            // ⑩ 拨开 Loop → 变灰 + 换提示；拨回 → 恢复可编辑 + 原文案
+            f.SetQwen4LoopForTest(true);
+            bool greyOn = !f.SpecBoxEnabledForTest && f.SpecTipForTest == MainForm.SpecGreyTip;
+            f.SetQwen4LoopForTest(false);
+            bool greyOff = f.SpecBoxEnabledForTest && f.SpecTipForTest == MainForm.SpecTip;
+            Check("DEC-242⑩ Loop 开着 → 这一格置灰且提示换成「Loop 开着时 MTP 不工作」；拨回 → 恢复可编辑与原文案",
+                greyOn && greyOff, $"开着={greyOn} 拨回={greyOff} 提示=「{f.SpecTipForTest}」");
+
+            // ⑪ 界面填 5 → 收集到 Qwen4MtpSpec（Spec 不被改写）→ 产物 qwen4_mtp_spec = 5
+            var specBefore = f.CollectedForTest().Spec;
+            f.SetSpecForTest("5");
+            var collected = f.CollectedForTest();
+            bool lit = f.SaveButtonEnabledForTest;
+            bool built = MainForm.BuildEffectiveConfig(collected, out var effUi, out var errUi);
+            var prodUi = built ? JsonNode.Parse(File.ReadAllText(effUi)) as JsonObject : null;
+            Check("DEC-242⑪ 界面填 5 → 收进 Qwen4MtpSpec（args 用的 Spec 原样不动）、按钮亮、产物 qwen4_mtp_spec = 5",
+                collected.Qwen4MtpSpec == "5" && collected.Spec == specBefore && lit
+                && prodUi?["qwen4_mtp_spec"]?.GetValue<int>() == 5,
+                $"收集={collected.Qwen4MtpSpec} 模板Spec='{specBefore}' 现在Spec='{collected.Spec}' 按钮亮={lit} 产物={SpecOf(prodUi)}｜{errUi}");
+
+            // ⑫ 模板 mtp_mode=off 那一件：切过去同样置灰（不靠 Loop 开关也给灰）
+            f.SelectModelForTest(tagOff);
+            Check("DEC-242⑫ 切到模板 qwen4_mtp_mode=off 的那件：这一格同样置灰（草稿层根本不带）",
+                f.SelectedTagForTest == tagOff && !f.SpecBoxEnabledForTest,
+                $"选中={f.SelectedTagForTest} 可编辑={f.SpecBoxEnabledForTest}");
+            // ⑬ 切到别族：这一格照旧可编辑、提示原文案、显示的是它自己的 --spec（4）—— 行为一个字不变
+            f.SelectModelForTest(tagOther);
+            Check("DEC-242⑬ 切到别族：这一格照旧可编辑、提示原文案、显示它自己的 --spec（4）",
+                f.SelectedTagForTest == tagOther && f.SpecBoxEnabledForTest && f.SpecTipForTest == MainForm.SpecTip
+                && f.SpecBoxForTest == "4",
+                $"选中={f.SelectedTagForTest} 格子=「{f.SpecBoxForTest}」可编辑={f.SpecBoxEnabledForTest} 提示=「{f.SpecTipForTest}」");
+        }
+        finally
+        {
+            MainForm.UseTempConfigForTest(iniBak);
+            MainForm.UseTempRunConfigDirForTest(runBak);
+            if (f is not null && rootBak.Length > 0) f.SetRootForTest(rootBak);
+            try { f?.Dispose(); } catch { /* 释放失败不影响结论 */ }
+            foreach (var t in new[] { tagMtp, tagOff, tagNoKey, tagOther })
+            { try { File.Delete(MainForm.EffectiveConfigPath(t)); } catch { } }
+            try { Directory.Delete(ui, true); } catch { /* 清不掉不影响结论 */ }
+        }
+    }
     /// 全部喂样本、只碰 data\tmp 里的临时文件，不读也不写任何一份真配置。</summary>
     internal static void ExtraOverlayChecks()
     {
@@ -745,9 +927,11 @@ internal static partial class SelfTest
                 {
                     var ra = BaseArgs(rEff);
                     var rb = BaseArgs(target.ConfigPath);
+                    // DEC-242：qwen4 一族不写 --spec（模板原值原样带过去），别族仍是界面值 4
                     Check("C 判据4e 真模板端到端：新 flag 进产物、壳接管键各只出现一次、模板自己的参数原样还在",
                         Value(ra, "--fake-real-flag") == "7"
-                        && ra.Count(x => x == "--spec") == 1 && Value(ra, "--spec") == "4"
+                        && ra.Count(x => x == "--spec") <= 1
+                        && Value(ra, "--spec") == (MainForm.IsQwen4Model(target.Tag) ? Value(rb, "--spec") : "4")
                         && Value(ra, "--pack") == Value(rb, "--pack")
                         && Value(ra, "--native") == Value(rb, "--native")
                         && Value(ra, "--mtp") == Value(rb, "--mtp"),
@@ -815,6 +999,75 @@ internal static partial class SelfTest
                 }
                 catch { /* 清不掉不影响结论 */ }
                 try { File.Delete(MainForm.EffectiveConfigPath(btag)); } catch { }
+                try { Directory.Delete(md, true); } catch { }
+            }
+        }
+
+        // --- 判据 7（2026-12-08）：采样六格 → 产物 `"sampling"` 块 ---
+        // 钉三件事：① 六格写进产物的名字与数值对（引擎按 sampling 块读，名字错一个就等于没配）；
+        // ② 模板里壳不管的键（seed 这类）必须原样留着 —— 整块替换会把他手写的键冲掉；
+        // ③ 六格全空时产物不许凭空多出块、也不许把模板原有的块删掉（留空 = 跟随模板）。
+        {
+            var md = MainForm.Scratch("selftest-sampling-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(md);
+            const string stag = "fixture-sampling";
+            var shPath = MainForm.SharedSettingsPath(stag);
+            try
+            {
+                Directory.CreateDirectory(MainForm.RunConfigDir());
+                File.WriteAllText(Path.Combine(md, "strata-" + stag + ".json"),
+                    "{\"model_name\":\"m\",\"args\":[\"--max-context\",\"131072\",\"--spec\",\"4\"],"
+                    + "\"sampling\":{\"seed\":7}}");
+                var ss = new Settings
+                {
+                    Root = md, Model = stag, Port = "8080", Host = "127.0.0.1", Context = "131072",
+                    Spec = "4", SpecMinP = "0.5", ExpertCache = "auto", Prefill = "auto",
+                    Vision = "none", VramReserveMib = "700",
+                    Temperature = "0.31", TopP = "0.42", TopK = "7", MinP = "0.05",
+                    PresencePenalty = "0.9", RepeatPenalty = "1.1",
+                };
+                double? D(JsonObject? o, string k) => o?[k] is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
+                if (MainForm.BuildEffectiveConfig(ss, out var sEff, out var sErr))
+                {
+                    var sp = (JsonNode.Parse(File.ReadAllText(sEff)) as JsonObject)?["sampling"] as JsonObject;
+                    Check("判据7a 采样六格进了产物 sampling 块（temperature/top_p/top_k/min_p/presence_penalty/repetition_penalty 六样对得上）",
+                        D(sp, "temperature") == 0.31 && D(sp, "top_p") == 0.42 && D(sp, "top_k") == 7
+                        && D(sp, "min_p") == 0.05 && D(sp, "presence_penalty") == 0.9 && D(sp, "repetition_penalty") == 1.1,
+                        (sp?.ToJsonString() ?? "没有 sampling 块") + "｜" + sErr);
+                    Check("判据7b 模板里壳不管的键（seed）原样留着 —— 采样块只覆盖填过的格子，不是整块替换",
+                        D(sp, "seed") == 7, sp?.ToJsonString() ?? "");
+                    var shNode = File.Exists(shPath) ? JsonNode.Parse(File.ReadAllText(shPath)) as JsonObject : null;
+                    Check("判据7c 界面填的 temperature / top_p / top_k 同步写进 shared-settings（否则网页聊天页那三个键会静默压过配置）",
+                        D(shNode, "temperature") == 0.31 && D(shNode, "top_p") == 0.42 && D(shNode, "top_k") == 7,
+                        shNode?.ToJsonString() ?? "shared 文件没生成");
+
+                    // ③ 六格全空：产物照旧、模板的块一字不动
+                    ss.Temperature = ss.TopP = ss.TopK = ss.MinP = ss.PresencePenalty = ss.RepeatPenalty = "";
+                    if (MainForm.BuildEffectiveConfig(ss, out var sEff2, out var sErr2))
+                    {
+                        var sp2 = (JsonNode.Parse(File.ReadAllText(sEff2)) as JsonObject)?["sampling"] as JsonObject;
+                        Check("判据7d 六格全空：模板原有的 sampling 块原样留着（留空 = 跟随模板，不是把块删掉）",
+                            D(sp2, "seed") == 7 && D(sp2, "temperature") is null, sp2?.ToJsonString() ?? "没有 sampling 块");
+                    }
+                    else Check("判据7d 六格全空物化成功", false, sErr2);
+                }
+                else Check("判据7a 采样物化成功", false, sErr);
+
+                // ④ top-k 超 64 要拦（引擎会静默按 64 跑 = 界面填 128 实际 64）
+                var bad = new Settings
+                {
+                    Root = md, Model = stag, Port = "8080", Host = "127.0.0.1", Context = "131072",
+                    Spec = "4", SpecMinP = "0.5", ExpertCache = "auto", Prefill = "auto",
+                    Vision = "none", VramReserveMib = "700", TopK = "128",
+                };
+                Check("判据7e top-k 填 128 被拦下（引擎会静默按 64 跑，不能让它悄悄变成另一个数）",
+                    !MainForm.BuildEffectiveConfig(bad, out _, out var tkErr) && tkErr.Contains("top-k"),
+                    tkErr);
+            }
+            finally
+            {
+                try { File.Delete(MainForm.EffectiveConfigPath(stag)); } catch { }
+                try { File.Delete(shPath); } catch { }
                 try { Directory.Delete(md, true); } catch { }
             }
         }

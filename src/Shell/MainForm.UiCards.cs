@@ -13,12 +13,11 @@ public partial class MainForm
     // 高级区的一项（Label 首次排版时创建）
     // shown = 这一格在当前后端出不出面（DEC-096：Ninfer 那一套里 WSL/WIN 的格子不同；null = 恒出面）。
     // 用判据而不是 Visible：窗没显示时控件的 Visible 是"含祖先"的有效可见性，整棵树都报 false（DEC-017 那个坑）。
-    sealed class AdvItem(string label, Control ctl, string tip, bool wide, Func<bool>? shown = null)
+    sealed class AdvItem(string label, Control ctl, string tip, Func<bool>? shown = null)
     {
         public string Label = label;
         public Control Ctl = ctl;
         public string Tip = tip;
-        public bool Wide = wide;
         public Func<bool>? Shown = shown;
         public Label? Lb;
         public bool ShownNow => Shown is null || Shown();

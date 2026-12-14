@@ -20,6 +20,9 @@ public partial class MainForm
         rows.Add("card3: " + DumpChildren(_cardModel!));
         rows.Add("adv-strata: " + DumpChildren(_advStrata));
         rows.Add("adv-llama: " + DumpChildren(_advLlama));
+        // 2026-12-09：第三块面板也进 dump —— 三页参数顺序统一之后，Ninfer 那一页的顺序也成了判据
+        // （`SelfTest.UiNinferWake` 用它断「投机方式 → 投机深度 → 分块预填充 → 设备池」）。
+        rows.Add("adv-ninfer: " + DumpChildren(_advNinfer));
         // 第 0 轮 DEC-094：这里报的是"当前激活模块的键"（模块表那一行），不再是一个 bool
         rows.Add("adv-backend: " + ActiveModuleKey);
         rows.Add("lights: " + string.Join(" | ", _lightRows.Select(r => r.Key)));

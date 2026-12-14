@@ -45,6 +45,7 @@ internal sealed partial class DarkSelect : Control
     int _sel = -1;
     int _closedTicks;                   // 刚因失焦关闭的时间：防止「点一下先关再开」
     DropForm? _popup;
+    bool _popupAbove;                   // 本次展开是在框上方（轮廓要翻过来：上边不画、底部圆角）
     OutsideClickGuard? _guard;          // 弹出窗不抢激活，靠它发现「点到列表外了」
     Form? _guardedOwner;                // 挂过滤器时宿主窗，收起时要解绑
     EventHandler? _onOwnerLostFocus;
@@ -162,14 +163,27 @@ internal sealed partial class DarkSelect : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = ClientRectangle;
         r.Width -= 1; r.Height -= 1;
-        using (var path = UiTheme.RoundRect(r, UiTheme.S(this, Radius)))
+        bool open = _popup is { IsDisposed: false };
+        // 轮廓朝哪一头敞开，取决于列表在框的下方还是上方（贴屏幕底时会翻过来展开，见 OpenDropDown）。
+        bool openBottom = !_popupAbove;
+        // 展开态：填充也换成"一头圆角 + 另一头直边"（close:true 才能当填充路径用）。
+        // 若仍按四角圆角填，接缝处那两条内弯的弧会明明白白告诉人"框到这里就结束了"，
+        // 外面的轮廓再连续也没用（用户 2026-12-14 第二轮）。
+        using (var fill = open ? UiTheme.OpenOutline(r, UiTheme.S(this, Radius), openBottom, close: true)
+                               : UiTheme.RoundRect(r, UiTheme.S(this, Radius)))
         {
             using var brush = new SolidBrush(FillColor);
-            g.FillPath(brush, path);
-            // 描边只在**展开期间**高亮：按 Focused 判会留残影（展开过一次后焦点一直在这，绿框赖着不走）
-            using var pen = new Pen(_popup is { IsDisposed: false } ? UiTheme.Brand : BorderColor, 1f);
-            g.DrawPath(pen, path);
+            g.FillPath(brush, fill);
         }
+        // 描边色：**一直用 BorderColor**（用户 2026-12-14 第四轮：不要绿，回到最初那一版的灰）。
+        // 以前展开期间染 Brand 是"没有别的开合信号"时的补偿；现在开合由形状（连体轮廓+底圆角）、
+        // 投影、箭头和选中行给，框再染绿就是第四处争抢。绿只留给"当前值是这一行"（行填充 + 左绿标）。
+        // 展开态**与列表相接的那条边不画**：那一半属于弹列表，两半拼起来才是连续的一条轮廓（UiTheme.OpenOutline）——
+        // 各画一整圈的话，框与列表之间就必然出现一条"分界线"，看起来是两个独立个体（用户 2026-12-14）。
+        using (var outline = open ? UiTheme.OpenOutline(r, UiTheme.S(this, Radius), openBottom)
+                                  : UiTheme.RoundRect(r, UiTheme.S(this, Radius)))
+        using (var pen = new Pen(BorderColor, 1f))
+            g.DrawPath(pen, outline);
 
         int arrow = UiTheme.S(this, 16);
         int padX = UiTheme.S(this, 8);
@@ -251,13 +265,22 @@ internal sealed partial class DarkSelect : Control
         var screen = Screen.FromControl(this).WorkingArea;
         int w = PopupWidth(screen.Width - UiTheme.S(this, 16));
         int maxH = Math.Min(UiTheme.S(this, 380), screen.Height / 2);
-        var f = new DropForm(_items, _sel, w, maxH, DeviceDpi);
-        var top = PointToScreen(new Point(0, Height + UiTheme.S(this, 2)));
+        var f = new DropForm(_items, _sel, w, maxH, DeviceDpi, BorderColor);
+        // 缝必须是 0：框底那一行之后紧接着列表第一行。留 2px 的话两半轮廓之间会露出页面底色，
+        // 等于又回到"两个个体"（用户 2026-12-14 实跑反馈）。
+        var top = PointToScreen(new Point(0, Height));
         int y = top.Y;
+        _popupAbove = false;
         if (y + f.Height > screen.Bottom)
         {
-            int above = PointToScreen(Point.Empty).Y - f.Height - UiTheme.S(this, 2);
-            y = above >= screen.Top ? above : Math.Max(screen.Top, screen.Bottom - f.Height);
+            int above = PointToScreen(Point.Empty).Y - f.Height;
+            if (above >= screen.Top)
+            {
+                y = above;
+                f.Above = true;        // 在框上方展开：圆角换到上端（轮廓整个翻转）
+                _popupAbove = true;    // 收起框那一半也跟着翻：上边不画、底部圆角
+            }
+            else y = Math.Max(screen.Top, screen.Bottom - f.Height);  // 上下都放不下：贴屏底，接缝判断不了，只能直边
         }
         f.Location = new Point(top.X, y);
         // Picked/Cancelled 都**延迟**关窗（CloseDropDownLater）：这两个回调是在弹窗自己的 WndProc 栈上触发的，
@@ -330,6 +353,7 @@ internal sealed partial class DarkSelect : Control
     {
         var f = _popup;
         _popup = null;
+        _popupAbove = false;            // 收起后轮廓回到四角圆角
         _closedTicks = Environment.TickCount;
         DetachGuards();
         if (f is not null)

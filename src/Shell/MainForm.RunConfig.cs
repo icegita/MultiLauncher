@@ -49,18 +49,65 @@ public partial class MainForm
     // 这样他实测那份 terminal 配置加了键、界面开着壳也不夺权；拨过一次就落 on/off 明确覆盖。
     internal static string Qwen4LoopModeFromSwitch(bool on) => on ? "on" : "off";
 
-    /// <summary>模板（D:\Strata 家底，只读）里 qwen4_loop 的值；没有就是空串。</summary>
+    /// <summary>模板（D:\Strata 家底，只读）那一份 JSON 节点；读不到 / 读不动 = null（当"没有这一键"处理）。
+    /// DEC-242 起三处共用它（qwen4_loop 亮灭 / qwen4_mtp_spec 兜底 / qwen4_mtp_mode 判 MTP 工不工作），
+    /// 路径照旧只有一处拼法：`&lt;Strata 目录&gt;\strata-&lt;tag&gt;.json`（SETUP 写的那份，壳只读）。</summary>
+    internal static JsonObject? Qwen4TemplateNode(string root, string model)
+    {
+        if (root.Length == 0 || model.Length == 0) return null;
+        var path = Path.Combine(root, "strata-" + model + ".json");
+        if (!File.Exists(path)) return null;
+        try { return JsonNode.Parse(File.ReadAllText(path)) as JsonObject; }
+        catch { return null; }
+    }
+
+    /// <summary>模板里 qwen4_loop 的值；没有就是空串。</summary>
     internal static string Qwen4LoopPathInTemplate(Settings s)
     {
         if (!IsQwen4LoopModel(s.Model)) return "";
-        var basePath = Path.Combine(s.Root, "strata-" + s.Model + ".json");
-        if (!File.Exists(basePath)) return "";
-        try
-        {
-            var node = JsonNode.Parse(File.ReadAllText(basePath)) as JsonObject;
-            return node?["qwen4_loop"]?.GetValue<string>() ?? "";
-        }
-        catch { return ""; }   // 读不动 = 当作没有（起前 BuildEffectiveConfig 自己会报，这里只管亮灭）
+        return StrOf(Qwen4TemplateNode(s.Root, s.Model)?["qwen4_loop"]);
+    }
+
+    /// <summary>模板里那个键的字符串形态（字符串原样、数字转文本、其它类型当没有）。读不猜、不抛。</summary>
+    static string StrOf(JsonNode? n)
+    {
+        if (n is not JsonValue v) return "";
+        if (v.TryGetValue<string>(out var s)) return s.Trim();
+        if (v.TryGetValue<int>(out var i)) return i.ToString();
+        return "";
+    }
+
+    // ---- DEC-242：qwen4 的草稿数（qwen4_mtp_spec）----
+    // 引擎侧（serve/qwen4_kind.py 265 / 276-278）按状态二选一：Loop 开 → 剥掉 --mtp/--spec/--spec-min-p、改用常量
+    // --spec 2；Loop 关 + MTP 工作 → 剥掉 args 的 --spec，写 --mtp <rt> --spec <qwen4_mtp_spec> --spec-min-p 0.5；
+    // Loop 关 + MTP 关 → 用 args 里原来的 --spec。所以「草稿数」这一格对 qwen4 = qwen4_mtp_spec，
+    // args 的 --spec 只是"没有 MTP 时的下限"，壳不再改写它。
+
+    /// <summary>模板顶层 qwen4_mtp_spec 的值；没有就是空串（模板那份是整数，也认手写成字符串）。</summary>
+    internal static string Qwen4MtpSpecInTemplate(Settings s)
+        => IsQwen4Model(s.Model) ? StrOf(Qwen4TemplateNode(s.Root, s.Model)?["qwen4_mtp_spec"]) : "";
+
+    /// <summary>模板顶层 qwen4_mtp_mode；没有 = 空串（引擎按 auto 走）。</summary>
+    internal static string Qwen4MtpModeInTemplate(Settings s)
+        => IsQwen4Model(s.Model) ? StrOf(Qwen4TemplateNode(s.Root, s.Model)?["qwen4_mtp_mode"]) : "";
+
+    /// <summary>模板把草稿层关了（`qwen4_mtp_mode = "off"`）：引擎根本不带 MTP，草稿数这一格不生效。</summary>
+    internal static bool Qwen4MtpModeOff(string root, string model)
+        => StrOf(Qwen4TemplateNode(root, model)?["qwen4_mtp_mode"]).Equals("off", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>这一格生不生效：qwen4 且 Loop 没开（Loop 开 = 引擎把草稿层关掉）且模板没把 mtp_mode 设成 off。
+    /// Loop 的"开"认三态里**生效**的那一面（空档看模板有没有 qwen4_loop，口径同 DEC-236）。</summary>
+    internal static bool Qwen4MtpWorks(Settings s)
+        => IsQwen4Model(s.Model) && !Qwen4LoopCheckedFor(s) && !Qwen4MtpModeOff(s.Root, s.Model);
+
+    /// <summary>界面该显示的值：ini 里人填过的 → 模板的 qwen4_mtp_spec → 3（SETUP 的默认值，只作兜底）。
+    /// 显示兜底值不等于把它落盘 —— `_qwen4MtpSpecTouched` 挡住那一头（DEC-242）。</summary>
+    internal static string Qwen4MtpSpecFor(Settings s)
+    {
+        var own = (s.Qwen4MtpSpec ?? "").Trim();
+        if (own.Length > 0) return own;
+        var tpl = Qwen4MtpSpecInTemplate(s);
+        return tpl.Length > 0 ? tpl : "3";
     }
 
     /// <summary>开关该不该亮：显式 on/off 照值；空档 = 模板里有 qwen4_loop 就亮。</summary>
@@ -91,6 +138,88 @@ public partial class MainForm
         return null;   // 空档 = 跟随模板：模板有就留着（本来就在 node 里），没有就不写
     }
 
+    /// <summary>采样六格 → 产物 `"sampling"` 块（2026-12-08）。
+    /// 只装**界面上填了值**的那几格：留空 = 这个键不写（= 回落模板里那一份 / 模型卡默认），
+    /// 模板里原有的键也不会被删（壳只覆盖它自己填过的格子）。
+    /// 校验放在这里而不是等引擎报：值写坏了 = 之后**每个请求**都异常，比 `--spec` 那种起不来更难查。
+    /// 特别收 `top-k &gt; 64`：引擎不会报错，它会**静默**按 64 跑（serve/server.py 那句 `tk if 1 &lt;= tk &lt;= 64 else 64`），
+    /// 界面填 128 实际 64 = 骗人，所以在壳这一层就拦下。
+    /// 返回非空 = 拒绝原因（走 [[BuildEffectiveConfig]] 的 error 出口，与其它起前校验同一条路）。</summary>
+    internal static string? SamplingBlockFor(Settings s, out JsonObject block)
+    {
+        block = new JsonObject();
+        static string T(string? v) => (v ?? "").Trim();
+        // 采样值一律按不变文化解析：中文环境下逗号作小数点会让 "0,7" 也解析成功，那是另一个数
+        static bool Num(string v, double lo, double hi, bool loOpen, out double d) =>
+            double.TryParse(v, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out d) &&
+            (loOpen ? d > lo : d >= lo) && d <= hi;
+
+        var t = T(s.Temperature);
+        if (t.Length > 0)
+        {
+            if (!Num(t, 0, 2, false, out var tv)) return "temperature 要在 0~2 之间的数（0 = greedy）";
+            block["temperature"] = tv;
+        }
+        var tp = T(s.TopP);
+        if (tp.Length > 0)
+        {
+            if (!Num(tp, 0, 1, true, out var tpv)) return "top-p 要在 0~1 之间（不含 0；1 = 不下发）";
+            block["top_p"] = tpv;
+        }
+        var tk = T(s.TopK);
+        if (tk.Length > 0)
+        {
+            if (!int.TryParse(tk, out var tki) || tki < 1 || tki > 64)
+                return "top-k 要是 1~64 之间的整数（引擎上限 64，超了它会静默按 64 跑，所以在壳这里拦）";
+            block["top_k"] = tki;
+        }
+        var mp = T(s.MinP);
+        if (mp.Length > 0)
+        {
+            if (!Num(mp, 0, 1, false, out var mpv)) return "min-p 要在 0~1 之间";
+            block["min_p"] = mpv;
+        }
+        var pp = T(s.PresencePenalty);
+        if (pp.Length > 0)
+        {
+            if (!Num(pp, -2, 2, false, out var ppv)) return "presence-penalty 要在 -2~2 之间（0 = 不惩罚）";
+            block["presence_penalty"] = ppv;
+        }
+        var rp = T(s.RepeatPenalty);
+        if (rp.Length > 0)
+        {
+            if (!Num(rp, 0.1, 2, false, out var rpv)) return "repeat-penalty 要在 0.1~2 之间（1 = 不惩罚）";
+            block["repetition_penalty"] = rpv;
+        }
+        return null;
+    }
+
+    /// <summary>把界面上的采样默认值并进 <c>&lt;configStem&gt;.shared-settings.json</c>（2026-12-08）。
+    /// 为什么非要写这份：服务端合并次序是 <c>{**模型卡, **config 的 sampling, **shared}</c>
+    ///（serve/server.py 的 `defaults = {**card, **self.sampling_defaults, **self.shared}`），
+    /// shared 里只要留过 temperature / top_p / top_k（网页聊天页动一次滑块就会写进去），界面填的那三个
+    /// 就被**静默压过** —— 正好是"改了没反应"的形状。所以壳填了这三个就把同值写进 shared；没填就一个字不动
+    ///（不主动删，那不是壳的地盘）。`min_p` / 两个 penalty 不在 shared 的白名单里，写不进去，也就不会被抢。
+    /// 读-改-写：shared 里别的键（reasoning_effort 等）原样保留。</summary>
+    internal static void MergeSharedSampling(string sharedPath, JsonObject sampling)
+    {
+        var keys = new[] { "temperature", "top_p", "top_k" };
+        if (!keys.Any(sampling.ContainsKey)) return;
+        JsonObject shared;
+        try
+        {
+            shared = File.Exists(sharedPath)
+                ? JsonNode.Parse(File.ReadAllText(sharedPath)) as JsonObject ?? new JsonObject()
+                : new JsonObject();
+        }
+        catch { shared = new JsonObject(); }   // 坏文件按空重来（服务端读它也是"读不了就当没有"）
+        foreach (var k in keys)
+            if (sampling[k] is JsonNode v) shared[k] = v.DeepClone();
+        File.WriteAllText(sharedPath, shared.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
+            new System.Text.UTF8Encoding(false));
+    }
+
     internal static bool BuildEffectiveConfig(Settings s, out string effPath, out string error)
         => BuildEffectiveConfig(s, out effPath, out error, null);
 
@@ -111,7 +240,17 @@ public partial class MainForm
         if (!int.TryParse(s.Port, out var port) || port < 1 || port > 65535) { error = "端口必须是 1-65535 的整数。"; return false; }
         if (!int.TryParse(s.Context, out var ctx) || ctx < 1024) { error = "上下文必须是 >= 1024 的整数。"; return false; }
         if (!int.TryParse(s.VramReserveMib, out var reserve) || reserve < 0) { error = "显存预留必须是 >= 0 的整数。"; return false; }
-        if (s.Spec.Trim().Length == 0 || !int.TryParse(s.Spec, out _)) { error = "--spec 必须是整数（默认 4）。"; return false; }
+        // DEC-242：qwen4 一族不写 args 的 --spec（引擎按 MTP 状态自己接管，模板原值原样保留），
+        // 所以那条整数校验只对别族成立；qwen4 改校验它自己的草稿数（引擎要求 >= 2，SETUP 默认 3）。
+        bool q4Spec = IsQwen4Model(s.Model);
+        if (!q4Spec && (s.Spec.Trim().Length == 0 || !int.TryParse(s.Spec, out _)))
+        { error = "--spec 必须是整数（默认 4）。"; return false; }
+        if (q4Spec)
+        {
+            var mtpSpec = (s.Qwen4MtpSpec ?? "").Trim();
+            if (mtpSpec.Length > 0 && (!int.TryParse(mtpSpec, out var mtpK) || mtpK < 2))
+            { error = "qwen4 的草稿数至少 2（默认 3）。"; return false; }
+        }
         if (!double.TryParse(s.SpecMinP, out var specMinP) || specMinP < 0 || specMinP > 1) { error = "--spec-min-p 必须是 0-1 之间的数（默认 0.5）。"; return false; }
         if (s.ExpertCache.Trim().Length == 0) { error = "--expert-cache 不能为空（默认 auto）。"; return false; }
         if (s.Prefill.Trim().Length == 0) { error = "--prefill 不能为空（默认 auto）。"; return false; }
@@ -131,6 +270,9 @@ public partial class MainForm
                 : "思考深度只能是 none / low / medium / high（或留空 = 不写）。";
             return false;
         }
+        // 采样六格（2026-12-08）：值域先在这里拦（写坏了 = 之后每个请求都异常，不是"起不来"那种一眼看得见的错）
+        var samplingProblem = SamplingBlockFor(s, out var samplingBlock);
+        if (samplingProblem is not null) { error = samplingProblem; return false; }
 
         // GPU：留空 = 引擎自行选卡；0 = 单卡；0,2 = 多卡
         var gpu = s.Gpu.Trim();
@@ -181,13 +323,26 @@ public partial class MainForm
         {
             var a = effectiveSrc[i];
             if (BoolFlags.Contains(a)) continue;
-            if (ValueFlags.Contains(a)) { i++; continue; }
+            if (ValueFlags.Contains(a))
+            {
+                var val = i + 1 < effectiveSrc.Count ? effectiveSrc[i + 1] : null;
+                i++;
+                // DEC-242：qwen4 的 --spec / --spec-min-p 归引擎接管（qwen4_kind.py 按 MTP 状态剥了重写），
+                // 壳把它们**原样带过去** —— 模板那个 --spec 只是"没有 MTP 时的下限"（GGUF 要求 >= 2），
+                // 不是界面上这一格的意思（那一格 = qwen4_mtp_spec，见下面那段）。
+                if (q4Spec && (a == "--spec" || a == "--spec-min-p") && val is not null)
+                { kept.Add(a); kept.Add(val); }
+                continue;
+            }
             kept.Add(a);
         }
         kept.Add("--expert-cache"); kept.Add(s.ExpertCache.Trim());
         kept.Add("--prefill"); kept.Add(s.Prefill.Trim());
-        kept.Add("--spec"); kept.Add(s.Spec.Trim());
-        kept.Add("--spec-min-p"); kept.Add(s.SpecMinP.Trim());
+        if (!q4Spec)
+        {
+            kept.Add("--spec"); kept.Add(s.Spec.Trim());
+            kept.Add("--spec-min-p"); kept.Add(s.SpecMinP.Trim());
+        }
         kept.Add("--max-context"); kept.Add(ctx.ToString());
         // DEC-097④：上下文超过训练长度 → 自动补 rope（yarn + 因子），回到训练长度以内就把这两枚摘掉。
         // 界面上不该再多两格：这两枚从来不是独立旋钮，它是「上下文」这个数的机械后果（写坏 = 拿没扩展的角度跑 2 倍长度）。
@@ -250,6 +405,12 @@ public partial class MainForm
             if (removeLoop) node.Remove("qwen4_loop");
             else if (loopPath is not null) node["qwen4_loop"] = loopPath;
             // 同族的 loop_direct_t1 是 SETUP 的策略键（他那份配置里从未出现），壳一律不碰。
+            // DEC-242：草稿数落**配置顶层** qwen4_mtp_spec（MTP 真正用的验证窗口）。只有 MTP 真在工作时才有意义：
+            // Loop 开着（引擎把草稿层关掉）或模板 qwen4_mtp_mode=off（根本不带草稿层）→ **一个字不动**，
+            // 模板原值原样留着；留空（没改过 / 人清空了）= 也不动，跟随模板（口径同 DEC-238 的 Loop 三态）。
+            var mtpSpec = (s.Qwen4MtpSpec ?? "").Trim();
+            if (mtpSpec.Length > 0 && Qwen4MtpWorks(s))
+                node["qwen4_mtp_spec"] = int.Parse(mtpSpec);
         }
 
         // 思考档位落点（DEC-237）：qwen4 走配置顶层 effort（off/low/high/xhigh），**不写** reasoning_effort ——
@@ -262,6 +423,14 @@ public partial class MainForm
         {
             if (q4Effort) { node["effort"] = effort; node.Remove("reasoning_effort"); }
             else sharedDst = SharedSettingsPath(s.Model);
+        }
+
+        // 采样块（2026-12-08）：**只覆盖界面填过的那几格** —— 模板 sampling 里别的键（seed / penalty_last_n
+        // 这类壳不管的）原样留着；六格全空则一个字都不动（模板有块就还是那个块，模板没有就不写）。
+        if (samplingBlock.Count > 0)
+        {
+            if (node["sampling"] is not JsonObject sb) { sb = new JsonObject(); node["sampling"] = sb; }
+            foreach (var kv in samplingBlock) sb[kv.Key] = kv.Value?.DeepClone();
         }
 
         try
@@ -277,6 +446,8 @@ public partial class MainForm
             var sharedCopyDst = SharedSettingsPath(s.Model);
             if (File.Exists(sharedSrc) && !File.Exists(sharedCopyDst)) File.Copy(sharedSrc, sharedCopyDst, false);
             if (sharedDst.Length > 0) MergeSharedReasoningEffort(sharedDst, effort);
+            // 采样那三键同理（2026-12-08）：shared 在白名单里压过 config，不写同值 = 界面填的被静默盖掉
+            MergeSharedSampling(sharedCopyDst, samplingBlock);
         }
         catch (Exception ex) { error = "写入运行配置失败: " + ex.Message; return false; }
         return true;

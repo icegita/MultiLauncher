@@ -63,6 +63,13 @@ public partial class MainForm
     readonly RoundedTextBox _txtLayerSplit = new();
     readonly RoundedTextBox _txtArenaPin = new();
     readonly RoundedTextBox _txtParallel = new();            // 并发数（Strata 0.1.66 的配置键 parallel，服务端翻成引擎的 --batch N）
+    // 采样六格（2026-12-08）：写运行产物 <tag>.json 的 sampling 块；留空 = 不写 = 用模板 / 模型卡默认
+    readonly RoundedTextBox _txtSamplingTemp = new();
+    readonly RoundedTextBox _txtSamplingTopP = new();
+    readonly RoundedTextBox _txtSamplingTopK = new();
+    readonly RoundedTextBox _txtSamplingMinP = new();
+    readonly RoundedTextBox _txtSamplingPresence = new();
+    readonly RoundedTextBox _txtSamplingRepeat = new();
     // （原 _swLowRam「低内存模式」开关：2026-10-04 DEC-075 整链删除）
     readonly ToggleSwitch _swKvRes = new();
     readonly ToggleSwitch _swHeadLate = new();

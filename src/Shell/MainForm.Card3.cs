@@ -119,6 +119,7 @@ public partial class MainForm
             _txtHost, _txtPort, _txtPortLlama, _txtModelName, _txtContext, _txtExtra,
             _txtGpu, _txtLayerSplit, _txtSpec, _txtSpecMinP, _txtExpertCache, _txtPrefill, _txtVramReserve, _txtArenaPin,
             _txtParallel,
+            _txtSamplingTemp, _txtSamplingTopP, _txtSamplingTopK, _txtSamplingMinP, _txtSamplingPresence, _txtSamplingRepeat,
             _txtTemperature, _txtTopP, _txtTopK, _txtMinP, _txtPresencePenalty, _txtRepeatPenalty, _txtSpecDraftNMax,
         })
         {
@@ -132,7 +133,22 @@ public partial class MainForm
         }
         // DEC-238：Loop 这枚是"拨过才落 on/off"（空 = 跟随模板，DEC-236），所以要先记下这次是**人拨的**；
         // 程序化推视图（ApplySettings 那一路被 _applying 压住）不算，别把模板档位凭空变成显式值。
-        _swQwen4Loop.CheckedChanged += (_, _) => { if (!_applying) _qwen4LoopTouched = true; };
+        // DEC-242：拨一下还要重算「投机解码」格的可编辑态（Loop 开着 = MTP 不工作 = 草稿数不生效）。
+        _swQwen4Loop.CheckedChanged += (_, _) =>
+        {
+            if (!_applying) _qwen4LoopTouched = true;
+            RefreshQwen4SpecUi();
+        };
+        // DEC-242：qwen4 那一格（与「投机解码」共用 `_txtSpec`）同样是"人改过才收"—— 平时显示的是兜底值 3，
+        // 没改过就不许把它钉进 ini。置位之后要再算一次脏：上面那个通用循环里的 RefreshSaveButton 排在前面，
+        // 那一次读到的还是"没改过"（CollectSettings 不收这一格），按钮会慢一步才亮。
+        _txtSpec.TextChanged += (_, _) =>
+        {
+            if (_applying) return;
+            if (!IsQwen4Model(SelectedTag())) return;
+            _qwen4MtpSpecTouched = true;
+            RefreshSaveButton();
+        };
         foreach (var s in new[] { _swKvRes, _swHeadLate, _swQwen4Loop, _swFlashAttn })
         {
             s.CheckedChanged += (_, _) => RefreshSaveButton();

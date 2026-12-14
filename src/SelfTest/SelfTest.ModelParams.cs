@@ -576,12 +576,15 @@ internal static partial class SelfTest
         //     写盘那层（SaveModelSnapStore）对「出厂默认就是空串」的 6 格：值为空 → 整行不写，老的空值行顺手删掉；
         //     默认非空的 10 格照旧照写（留着行 = 留着校验拦截）。真配置一个字节不碰（改道临时家底 + 收尾还原）---
         {
-            Check("A 判据15a 默认即空的名单是算出来的 6 格（ApiModel/Gpu/LayerSplit/ArenaPinGib/ExtraArgs/ReasoningEffort）",
-                MainForm.EmptyByDefaultKeys.Count == 6
+            Check("A 判据15a 默认即空的名单是算出来的 13 格（原来 6 格 + 2026-12-08 的采样六格 + DEC-242 的 qwen4 草稿数）",
+                MainForm.EmptyByDefaultKeys.Count == 13
                 && MainForm.EmptyByDefaultKeys.SetEquals(new[]
                 {
                     nameof(Settings.ApiModel), nameof(Settings.Gpu), nameof(Settings.LayerSplit),
                     nameof(Settings.ArenaPinGib), nameof(Settings.ExtraArgs), nameof(Settings.ReasoningEffort),
+                    nameof(Settings.Temperature), nameof(Settings.TopP), nameof(Settings.TopK),
+                    nameof(Settings.MinP), nameof(Settings.PresencePenalty), nameof(Settings.RepeatPenalty),
+                    nameof(Settings.Qwen4MtpSpec),
                 }),
                 string.Join("、", MainForm.EmptyByDefaultKeys.OrderBy(x => x, StringComparer.Ordinal)));
 

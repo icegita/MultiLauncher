@@ -120,14 +120,35 @@ internal static partial class SelfTest
                 }
                 Check("卡片3 顺序 = 模型｜加载｜清屏",
                     InOrder(Row("card3"), "模型", "加载", "清屏"), Row("card3"));
-                Check("高级区(Strata) = 指定显卡入、KV 精度出（顺序正确；DEC-076 候选：思考深度回卡1）",
-                    InOrder(Row("adv-strata"), "指定显卡", "投机解码", "最低接受率", "显存预留", "expert-cache", "prefill",
-                        "视觉", "层拆分起点", "arena pin", "并发数", "KV 驻留内存", "STRATA_HEAD_LATE")
+                // 2026-12-09：最低接受率 / 显存预留 / expert-cache / 层拆分起点 四格**不在界面出面**了
+                //（他点名：配置里写了照样认，只是不显示），所以顺序判据里只剩明面上那几枚。
+                // 同一天他要求「三页参数顺序统一，相同的排前面、差异化的往后」——槽位表：
+                // 采样六格 → 视觉 → 投机（方式 → 深度）→ 预填充 → 各自独有。
+                Check("高级区(Strata) 槽位顺序：采样六格 → 视觉 → 投机 → 预填充 → 独有（指定显卡/arena pin/并发数），四格不出面",
+                    InOrder(Row("adv-strata"), "temperature", "top-p", "top-k", "min-p", "presence-penalty", "repeat-penalty",
+                        "视觉", "投机解码", "prefill", "指定显卡", "arena pin", "并发数", "KV 驻留内存", "STRATA_HEAD_LATE")
                     && !Row("adv-strata").Contains("KV 精度") && !Row("adv-strata").Contains("附加参数")
-                    && !Row("adv-strata").Contains("思考深度") && !Row("adv-strata").Contains("低内存"), Row("adv-strata"));
-                Check("高级区(llama.cpp) 项顺序正确（2026-10-04；DEC-145：投机方式/视觉两枚接在 spec-draft-n-max 之后）",
+                    && !Row("adv-strata").Contains("思考深度") && !Row("adv-strata").Contains("低内存")
+                    // 四格隐掉这件事也要被钉住：不然哪天谁把 shown 改回 null，这条会静默变绿
+                    && !Row("adv-strata").Contains("最低接受率") && !Row("adv-strata").Contains("显存预留")
+                    && !Row("adv-strata").Contains("expert-cache") && !Row("adv-strata").Contains("层拆分起点"),
+                    Row("adv-strata"));
+                Check("高级区(llama.cpp) 槽位顺序：采样六格 → 视觉 → 投机方式 → spec-draft-n-max（2026-12-09 三页统一后）",
                     InOrder(Row("adv-llama"), "temperature", "top-p", "top-k", "min-p", "presence-penalty", "repeat-penalty",
-                        "spec-draft-n-max", "投机方式", "视觉") && !Row("adv-llama").Contains("并行数") && !Row("adv-llama").Contains("思考深度"), Row("adv-llama"));
+                        "视觉", "投机方式", "spec-draft-n-max") && !Row("adv-llama").Contains("并行数") && !Row("adv-llama").Contains("思考深度"), Row("adv-llama"));
+                // 2026-12-09 三页统一槽位：Ninfer 那页两代后端都得「投机方式 → 投机深度 → 分块预填充 → 设备池」；
+                // WIN 那代还多一条约束 —— 采样四格必须在投机之前（WSL 那代没有采样格，条件自然落空）。
+                {
+                    var nRow = Row("adv-ninfer");
+                    int At(string s) => nRow.IndexOf(s, StringComparison.Ordinal);
+                    Check("高级区(Ninfer) 槽位顺序：投机方式 → 投机深度 → 分块预填充 → 设备池；WIN 侧采样四格在投机之前",
+                        InOrder(nRow, "投机方式", "投机深度", "分块预填充", "设备池")
+                        && (At("temperature") < 0 || (At("temperature") < At("投机方式")
+                                                      && At("top-p") < At("投机方式")
+                                                      && At("top-k") < At("投机方式")
+                                                      && At("presence-penalty") < At("投机方式"))),
+                        nRow);
+                }
                 // DEC-079：flash-attn 回来了，但形状换了 —— 用户口径「fa 只做开关，不做下拉，只有开关 2 态」，
                 // 写在**选中模型那一段**（不是 2026-10-01 被否掉的"全局开关 + 覆盖每个段"）
                 Check("llama 高级区有 flash-attn 两态开关（排在数值项之后；上下文滑动照旧不在界面里）",
