@@ -97,9 +97,10 @@ internal static partial class SelfTest
                 // DEC-241（2026-12-10）：qwen4 Loop/思考档位出面判据改按族前缀（修复档）→ 再升末位（0.1.8.21 → 0.1.8.22）。
                 // DEC-242（2026-12-10）：qwen4「投机解码」格改读写 qwen4_mtp_spec + 按 MTP 置灰（新功能档）→ 再升末位（0.1.8.22 → 0.1.8.23）。
                 // DEC-243（2026-12-14）：下拉展开态与收起框拼成一条连体轮廓 + 底圆角抗锯齿 + 描边改回灰色（调整档）→ 再升末位（0.1.8.23 → 0.1.8.24）。
+                // DEC-246（2026-12-16）：引擎版本显示改读在用组件引擎 + 引擎更新改走官方签名 feed（修复档）→ 再升末位（0.1.8.24 → 0.1.8.25）。
 
-                Check("版本号 = v0.1.8.24（csproj 0.1.8.24；DEC-243 那批，按末位）",
-                    MainForm.VersionTag() == "v0.1.8.24", MainForm.VersionTag());
+                Check("版本号 = v0.1.8.25（csproj 0.1.8.25；DEC-246 那批，按末位）",
+                    MainForm.VersionTag() == "v0.1.8.25", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——

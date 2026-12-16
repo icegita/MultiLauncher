@@ -145,7 +145,6 @@ public partial class MainForm
         _segModules.ActiveIndex = Math.Max(0, keys.IndexOf(_activeModule));
         // 2026-10-04 DEC-076 候选：卡1 回归——端口格与思考深度格都随模块换，由它自己的 Layout 摆
         Card1Relayout?.Invoke();
-        Card1RowSync?.Invoke();      // DEC-182 甲：这一页有没有后端方块，决定行容器左边那条缝留不留
         RebuildModelList();               // 卡3：只列激活模块的模型，恢复它自己的上次选中
         PushCard2ForActiveModule(_config.Current);
         ShowAdvancedForActiveModule();

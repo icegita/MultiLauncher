@@ -123,15 +123,9 @@ public partial class MainForm
     // PRODUCT_VERSION（0.2.20 根目录没有 CMakeLists.txt），读不到才回退旧 CMakeLists。见 StrataLayout。
     internal static string ReadLocalVersion(string root) => StrataLayout.ReadSourceVersion(root);
 
-    internal static string ReadEngineVersion(string root)
-    {
-        try
-        {
-            var node = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "engine", "BUILD.json"))) as JsonObject;
-            return node?["version"]?.GetValue<string>() ?? "";
-        }
-        catch { return ""; }
-    }
+    // DEC-246：引擎已搬到用户组件目录（%LOCALAPPDATA%\Strata\components），读在用组件的版本
+    //（定位与取值见 MainForm.EngineVersionSource.cs）；读不到才回退旧布局 engine\BUILD.json 保底。
+    internal static string ReadEngineVersion(string root) => ReadEngineVersionFrom(root, EngineComponentsDir());
 
     void RefreshVersions()
     {

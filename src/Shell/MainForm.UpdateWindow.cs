@@ -16,23 +16,15 @@ public partial class MainForm
     // ---------------- 「更新」窗（DEC-058：一模块一窗，开窗即自动查；DEC-107：Ninfer 一后端一窗） ----------------
     readonly Dictionary<string, UpdateForm> _updateForms = new();
 
-    /// <summary>这一窗服务哪条链（DEC-107，取代 DEC-097③ 的"一窗两段"）：Strata / llama 恒 "win"；
-    /// Ninfer 看当前后端（方块停哪侧就开哪侧的窗）。左栏那枚小按钮与托盘两枚都从它拿参数。</summary>
-    internal string UpdateSideFor(string key) =>
-        key == NinferKey && ActiveNinferBackend(_config.Current) == NinferIni.BackendWsl ? "wsl" : "win";
-
-    /// <summary>容器键：两个后端各开各的窗（设计稿支点 F："一模块一窗"放宽成"一后端一窗"）。</summary>
-    static string UpdateWindowKey(string key, string side) => side == "wsl" ? key + ":wsl" : key;
-
     /// <summary>打开（或唤起）该模块（该后端）的更新窗。非模态：升级要跑几分钟，模态会把主窗挡死、进度条变成必须盯着。
     /// 同一窗已开着就带到前台补一次检查，不开第二个。
     /// owner = 谁点的（设置窗 / 主窗）；托盘那一路传 null → 挂到主窗上。</summary>
-    internal void OpenUpdateWindow(string key, IWin32Window? owner = null, string side = "win")
+    internal void OpenUpdateWindow(string key, IWin32Window? owner = null)
     {
         // 第 0 轮 DEC-094：键照模块表认（以前这里把 "llama" 之外的都当 strata，加第三个模块会一起漂走）
         string k = View(key).Key;
         owner ??= this;
-        var winKey = UpdateWindowKey(k, side);
+        var winKey = k;
         if (_updateForms.TryGetValue(winKey, out var f) && !f.IsDisposed)
         {
             if (!f.Visible) f.Show(owner);   // 位置沿用第一次开窗时定下的那一个，不在唤起时改
@@ -40,7 +32,7 @@ public partial class MainForm
         }
         else
         {
-            f = new UpdateForm(this, k, side);
+            f = new UpdateForm(this, k);
             CenterOverOwner(f, owner);
             _updateForms[winKey] = f;
             // DEC-061：关窗就把字典里的键摘掉。UpdateForm 是 Close→Dispose，条目留着会让已销毁的窗被强引用
@@ -48,25 +40,18 @@ public partial class MainForm
             f.FormClosed += (_, _) => { if (_updateForms.TryGetValue(winKey, out var cur) && ReferenceEquals(cur, f)) _updateForms.Remove(winKey); };
             f.Show(owner);
         }
-        // 开窗即开查（DEC-058 定的口径，四扇窗一个形状）。手上这一轮还在忙就别叠第二次。
-        // DEC-109：WSL 扇也吃这条 —— 它那条链的"检查"就长在全流程的头上（`NinferWslUpdateFlow` 第一段），
-        // 开窗就替用户按一下那枚「更新…」（查到新的照旧弹「更新内容」问；没有 = toast 已是最新）。
-        TriggerOpenCheck(View(k), side);
+        // 开窗即开查（DEC-058 定的口径，三扇窗一个形状）。手上这一轮还在忙就别叠第二次。
+        TriggerOpenCheck(View(k));
     }
 
-    /// <summary>开窗收尾的那一下（DEC-109 收口成一处，自检可干跑）：
-    /// · win 扇（Strata / llama / Ninfer-WIN）= 老形状（忙 / 这一会话探到过就不叠）；
-    /// · wsl 扇（Ninfer-WSL）= 跑它那条全流程的检查段 —— 于是"点开窗"与"点窗里那枚「更新…」"同一条路，
-    ///   不再出现"开窗之后还要在窗里再点一次才开工"（他 2026-10-08 实跑提的：与另三扇不一致）。
-    /// 测试态不用在这里拦：WSL 那条链接入处自带测试闸（`NinferWslChainAllowed`），当场挡下、一次都不进 VM。</summary>
-    void TriggerOpenCheck(MainForm.ModuleView v, string side)
+    /// <summary>开窗收尾的那一下（DEC-109 收口成一处，自检可干跑）：忙 / 这一会话探到过就不叠。</summary>
+    void TriggerOpenCheck(MainForm.ModuleView v)
     {
         if (v.UpdateBusy()) return;
-        if (side == "wsl") { v.Secondary?.OnAction(); return; }
         if (!v.UpdateOfferSeen()) v.CheckUpdateNow();
     }
     /// <summary>自检干跑（不 Show 窗）：开的窗在收尾那一下会不会真的走到检查。</summary>
-    internal void TriggerOpenCheckForTest(string key, string side) => TriggerOpenCheck(View(key), side);
+    internal void TriggerOpenCheckForTest(string key) => TriggerOpenCheck(View(key));
 
     /// 非模态窗的"居中到父窗"只能自己算：**`FormStartPosition.CenterParent` 只对 ShowDialog 生效**，
     /// `Show(owner)` 会静默退回屏幕居中（用户实测抓到：从设置里点「更新…」弹出来在屏幕中间）。
@@ -97,18 +82,14 @@ public partial class MainForm
                          Math.Max(working.Top, Math.Min(y, working.Bottom - win.Height)));
     }
 
-    /// 托盘那条菜单的文字：窗开着 / 正在升级时给不同说法，避免出现两个入口互相抢。
-    /// DEC-107：Ninfer 的托盘拆成两枚（WIN / WSL 各一），带后缀；另两模块后缀为空 = 文字一字不变。
-    internal string UpdateMenuLabel(string key, string side = "win")
+    /// 托盘那条菜单的文字：窗开着 / 正在升级时给不同说法，避免出现两个入口互相抢。三模块同口径。
+    internal string UpdateMenuLabel(string key)
     {
         string k = View(key).Key;      // 第 0 轮 DEC-094：照模块表认键
-        string sfx = k == NinferKey ? (side == "wsl" ? " · WSL" : " · WIN") : "";
-        var winKey = UpdateWindowKey(k, side);
-        if (_updateForms.TryGetValue(winKey, out var f) && !f.IsDisposed && f.Visible) return "查看更新窗口" + sfx;
-        if (View(k).UpdateBusy()) return "升级中…" + sfx;   // DEC-061：各模块同一句话（忙态位各一份）
-        return "检查更新" + sfx;
+        if (_updateForms.TryGetValue(k, out var f) && !f.IsDisposed && f.Visible) return "查看更新窗口";
+        if (View(k).UpdateBusy()) return "升级中…";   // DEC-061：各模块同一句话（忙态位各一份）
+        return "检查更新";
     }
-
 
     // 设置窗「本地版本」行：现读（源码 = CMakeLists 版本、引擎 = engine\BUILD.json 版本）
     internal (string source, string engine) VersionsForSettings()
@@ -449,7 +430,7 @@ public partial class MainForm
             if (snapDel > 0) LogS($"升级快照超出 {StrataBackupKeep} 份，已删掉最旧的 {snapDel} 份");
 
             // DEC-232：引擎同步是**可选**的第二步（更新窗第三行那枚「同时更新引擎」，默认勾上）。
-            // 取消勾选 = 只覆盖源码；引擎留到设置页「引擎更新」单独升（官方 `setup.py --update` 那条路）。
+            // 取消勾选 = 只覆盖源码；引擎留到设置页「引擎更新」单独升（DEC-246 起走官方签名 feed strata.py update）。
             if (!s.SyncEngineOnUpgrade)
             {
                 LogS("按你的选择（DEC-232）：这次只覆盖源码，不同步引擎 —— 要升引擎到设置页「引擎更新」单独跑，"
@@ -457,24 +438,26 @@ public partial class MainForm
                 FinishUpgrade(true, EngineSkipStage);
                 return;
             }
-            // 2026-10-03（DEC-036）：0.1.35 起官方预编译引擎就是正解（与 START-HERE.bat 同一条路）——
-            // 让 setup 把 engine\ 同步到与源码同版本；不再本机重编（重编降为后路，只在日志里提示）。
             ReportProgress(true, "同步官方预编译引擎", -1);
-            LogS("$ 同步官方预编译引擎: setup.update_installed_engine()（与 START-HERE.bat 同一条路，不再本机重编）");
+            LogS("$ 同步引擎: strata.py update（官方签名 feed，不动源码；DEC-246）");
             if (python.Length == 0)
             {
                 LogS("找不到 Python 环境（" + string.Join(" / ", StrataLayout.PythonCandidates(s.Root))
-                    + "）：源码已更新，但引擎没同步（可手动跑 SETUP，或用 diag\\update-engine.bat 重编）");
+                    + "）：源码已更新，但引擎没同步（可到设置页「引擎更新」重试，或手动跑 SETUP.bat）");
                 FinishUpgrade(false, "engine");
                 return;
             }
-            // 新布局的 setup 在 terminal\ 下，cwd 必须跟过去，否则 `import setup` 导入失败（DEC-229）
-            var code = RunStreaming(python,
-                new[] { "-c", "import setup; setup.update_installed_engine(setup.PREBUILT_URL)" },
-                layout.SetupWorkingDir, s2 => LogS(s2));
-            if (code == 0) LogS("引擎已同步为与源码同版本的官方预编译（版本号见设置页「版本」行）");
-            else LogS($"引擎同步失败（exit code {code}）：源码已更新，可手动跑 SETUP.bat，或用 diag\\update-engine.bat 重编（后路）");
-            FinishUpgrade(code == 0, "engine");
+            var engineScript = EngineUpdateScriptOf(layout);
+            if (!File.Exists(engineScript))
+            {
+                LogS("找不到 " + engineScript + "（需要含 terminal\\strata.py 的新布局）：源码已更新，但引擎没同步（可到设置页「引擎更新」重试）");
+                FinishUpgrade(false, "engine");
+                return;
+            }
+            var engineRun = RunStrataEngineUpdate(layout, s.Root);
+            if (engineRun.Code == 0) LogS("引擎已同步为最新官方引擎（版本号见设置页「版本」行）");
+            else LogS($"引擎同步失败（exit code {engineRun.Code}）：源码已更新，可到设置页「引擎更新」重试；详见日志");
+            FinishUpgrade(engineRun.Code == 0, "engine");
         }
         catch (Exception ex)
         {
@@ -526,7 +509,7 @@ public partial class MainForm
             else
             {
                 SetUpdateInfo("源码已更新，但引擎没同步成功（详见日志）", Color.Firebrick);
-                Dialogs.Message(this, "更新", "源码已更新，但引擎没同步成功。", "可手动跑 SETUP.bat，或用 diag 目录里的 update-engine.bat 重编（后路）；详见日志。", danger: true);
+                Dialogs.Message(this, "更新", "源码已更新，但引擎没同步成功。", "可到设置页「引擎更新」重试；详见日志。", danger: true);
             }
             PokeUpdateUi();     // 本地版本行也随 RefreshVersions 刷新
         }

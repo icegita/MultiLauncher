@@ -185,13 +185,7 @@ public partial class MainForm
         s.NinferTopP = _txtNinferTopP.Text.Trim();
         s.NinferTopK = _txtNinferTopK.Text.Trim();
         s.NinferPresence = _txtNinferPresence.Text.Trim();
-        s.NinferConcurrency = _txtNinferConcurrency.Text.Trim();
-        s.NinferSlots = _txtNinferSlots.Text.Trim();
-        s.NinferPending = _txtNinferPending.Text.Trim();
-        s.NinferPendingSec = _txtNinferPendingSec.Text.Trim();
         s.NinferLmHead = _swNinferLmHead.Checked;
-        s.NinferVision = _swNinferVision.Checked;
-        s.NinferPreserve = _swNinferPreserve.Checked;
         // —— 卡2 通用行（当前激活模块的视图）——
         ActiveView.CollectCard2(s);
         return s;
@@ -249,9 +243,6 @@ public partial class MainForm
         // —— Ninfer 侧（DEC-096）——
         _txtPortNinfer.Text = s.NinferPort;
         SetNinferReasoning(s.NinferEffort);
-        _txtNinferPoolWsl.Text = s.NinferPool;
-        _txtNinferPrefillWsl.Text = s.NinferPrefill;
-        _txtNinferDraftWsl.Text = s.NinferDraft;
         SelectWithFallback(_cboNinferPool, s.NinferPool);
         SelectWithFallback(_cboNinferPrefill, s.NinferPrefill);
         SelectWithFallback(_cboNinferHostKib, s.NinferHostKib);
@@ -262,14 +253,8 @@ public partial class MainForm
         _txtNinferTopP.Text = s.NinferTopP;
         _txtNinferTopK.Text = s.NinferTopK;
         _txtNinferPresence.Text = s.NinferPresence;
-        _txtNinferConcurrency.Text = s.NinferConcurrency;
-        _txtNinferSlots.Text = s.NinferSlots;
-        _txtNinferPending.Text = s.NinferPending;
-        _txtNinferPendingSec.Text = s.NinferPendingSec;
         _swNinferLmHead.Checked = s.NinferLmHead;
-        _swNinferVision.Checked = s.NinferVision;
-        _swNinferPreserve.Checked = s.NinferPreserve;
-        RefreshNinferBackendUi();       // 方块的两枚面 / 项表 / 哪些格子出面，都跟着当前后端走
+        RefreshNinferBackendUi();       // 把下拉项表按当前值重设一遍
         // —— 卡2 视图 + 选中恢复（B 段）——
         var tag = ActiveView.TagOf(s);
         SelectModel(tag);

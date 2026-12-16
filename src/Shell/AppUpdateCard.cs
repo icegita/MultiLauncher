@@ -9,7 +9,7 @@ namespace MultiLauncher;
 /// 窗上的三处身份由它自己报名：
 ///   · 标题栏 = `更新 · MultiLauncher 混合启动器`（<see cref="DisplayName"/>）
 ///   · 第一行上面那行小字 = `本程序`（<see cref="PrimarySectionTitle"/>）
-///   · 没有第二段（<see cref="Secondary"/> = null，形状与 Strata / llama 那两扇一致）</summary>
+///   · 与 Strata / llama 同一扇三行窗</summary>
 internal sealed class AppUpdateCard : IUpdatePane
 {
     readonly MainForm _m;
@@ -19,7 +19,6 @@ internal sealed class AppUpdateCard : IUpdatePane
     public string Key => MainForm.AppUpdateKey;
     public string DisplayName => "MultiLauncher 混合启动器";
     public string? PrimarySectionTitle => "本程序";
-    public UpdateSection? Secondary => null;
 
     public UpdateOffer Offer() => _m.AppOfferForSettings();
     public (string Memo, Color Color) StatusMemo() => _m.AppUpdateStatusForSettings();

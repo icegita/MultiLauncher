@@ -14,18 +14,14 @@ namespace MultiLauncher;
 //
 // 关窗不停流程：升级在半路时关掉窗，流程继续跑（进度与结果仍写日志），托盘那条读「升级中…」并置灰。
 //
-// DEC-107（用户：「之前说好是 2 个模块分开做，各自的弹窗」）：Ninfer 从 DEC-097③ 的"一窗两段"改回
-// **一后端一窗**（设计稿支点 F 原本就写的这条，本轮按用户的把执行偏掉的改回来）——
-// side="win" = 今天这套三行窗（Ninfer 那窗主段标题仍是「WIN 后端」，只是不再带第二段）；
-// side="wsl" = 一扇小窗：标题「WSL 后端」+ 一行「版本｜值｜更新…」+（忙时）阶段行 + 关闭。
-// Strata / llama 走的就是 side="win" 且没有第二段 = 形状与上一版一字不差。
+// 2026-12-16（DEC-244）：Ninfer 的 WSL 后端移除，那扇 WSL 小窗与其 side 参数一并删掉 ——
+// 三个模块现在都走同一扇三行窗，形状与 Strata / llama 一字不差。
 internal sealed class UpdateForm : Form
 {
     readonly MainForm _main;
     // DEC-202：以前这里钉死 `MainForm.ModuleView`（模块表那一行）。「本程序」是第 4 条链、不在模块表里，
     // 所以放宽成 IUpdatePane（窗真正用到的那几项）。ModuleView 显式实现它 → 现有三条链一字不变。
     readonly IUpdatePane _v;
-    readonly string _side;                // "win" / "wsl"（DEC-107）
     readonly Label _grp, _verTitle, _ver, _actTitle, _status, _phase;
     readonly FlatButton _btnSkip, _btnDetail, _btnUpgrade, _btnClose;
     readonly ThinProgress _bar;
@@ -37,32 +33,23 @@ internal sealed class UpdateForm : Form
     bool _settingEngineChk;             // 程序化推值时不写回（免得自己触发自己）
     readonly Panel _row1, _row2, _row3;
     readonly HairLine _h1, _h2, _h3;   // 行间一条、行间一条、页脚前一条（与设置窗/弹窗同一口径）
-    // DEC-107：WSL 窗那一行（版本｜值｜更新…）。win 那一支这三位是 null = 形状与 DEC-097③ 之前的主段一字不差。
-    readonly Label? _secVer;
-    readonly FlatButton? _btnSec;
+    // 2026-12-16：WSL 那一行的控件随 WSL 小窗一起删除。
     // 意图值：窗没显示时 Control.Visible 恒 false（这个坑本项目一天踩过三次），自检与出图一律读这四个
     bool _skipShown, _detailShown, _upgradeShown, _barShown, _xShown;
-    bool _memoShown;                    // DEC-110③：WSL 窗那一行闲时的结果回显出不出面（意图位，不读 Visible）
     Action? _refresh;                   // 挂进 MainForm 的刷新广播（关窗时摘掉）
 
     const int PadX = 18, LabelW = 92, RowH = 44, Gap = 10;
 
     // 旧签名保留（DEC-202）：现有三条链与自检那一批 `new UpdateForm(main, "strata")` 全走它，行为一字不变。
     // 键照模块表认（View(key) 认不出的键当场抛，不会"不认识的一律走 Strata 那条链"）。
-    public UpdateForm(MainForm main, string key, string side = "win") : this(main, main.View(key), side) { }
+    public UpdateForm(MainForm main, string key) : this(main, main.View(key)) { }
 
     /// <summary>DEC-202：任何实现 <see cref="IUpdatePane"/> 的那一面都能开这扇窗（「本程序」= <see cref="AppUpdateCard"/>）。</summary>
-    public UpdateForm(MainForm main, IUpdatePane pane, string side = "win")
+    public UpdateForm(MainForm main, IUpdatePane pane)
     {
         _main = main;
-        _side = side == "wsl" ? "wsl" : "win";
         _v = pane;
-        var sec = _v.Secondary;
-        if (_side == "wsl" && sec is null)
-            throw new InvalidOperationException("这条模块表行没有第二段（WSL 后端），开不了 WSL 窗：" + _v.Key);
-        // 标题带后端名（一模块两窗时窗口标题栏自己说清开的是哪一扇；单段模块 = 与上一版一字不差）
-        Text = "更新 · " + _v.DisplayName + (_v.Secondary is not null
-            ? (_side == "wsl" ? " · WSL 后端" : " · WIN 后端") : "");
+        Text = "更新 · " + _v.DisplayName;
         BackColor = UiTheme.Window;
         ForeColor = UiTheme.Text;
         Font = new Font("Microsoft YaHei UI", 9f);
@@ -80,7 +67,7 @@ internal sealed class UpdateForm : Form
         UiDark.ApplyDialog(this);
         ClientSize = new Size(UiTheme.S(this, 560), UiTheme.S(this, 232));
 
-        _grp = MkLabel(_side == "wsl" ? sec!.Title : (_v.PrimarySectionTitle ?? _v.DisplayName), 9.5f, UiTheme.Brand, bold: true);
+        _grp = MkLabel(_v.PrimarySectionTitle ?? _v.DisplayName, 9.5f, UiTheme.Brand, bold: true);
         _row1 = MkRow(); _row2 = MkRow(); _row3 = MkRow();
         _h1 = new HairLine { Backdrop = UiTheme.Window, Height = 1 };
         _h2 = new HairLine { Backdrop = UiTheme.Window, Height = 1 };
@@ -109,32 +96,9 @@ internal sealed class UpdateForm : Form
         _btnClose = Secondary("关闭");
         _btnClose.Click += (_, _) => Close();
 
-        if (_side == "wsl")
-        {
-            // DEC-107：WSL 窗 = 一行「版本｜值｜更新…」+（忙时）阶段行。
-            // 硬口径照旧：值落在值列、按钮恒最右一枚、行间分隔线；结果与进度落在按钮字态 + toast/日志。
-            // DEC-110③：那一行闲时改放**结果回显**（已是最新 / 检查失败 / 已升级…）—— 另三扇窗都有这一行，
-            // 这条链以前只写日志与 toast。忙时仍是进度条 + 阶段名（同一行、同一个家，不并存）。
-            _secVer = MkLabel("", 9f, UiTheme.TextMuted);
-            _btnSec = Secondary(sec!.ActionLabel);
-            _btnSec.Click += (_, _) => sec.OnAction();
-            _row1.Controls.AddRange(new Control[] { _verTitle, _secVer, _btnSec });
-            _row3.Controls.AddRange(new Control[] { _bar, _phase, _status });
-            Controls.AddRange(new Control[] { _grp, _row1, _h1, _row3, _h3, _btnClose });
-            Layout += (_, _) => LayoutRows();
-            _refresh = RefreshUi;
-            _main.AddUpdateUiRefresh(_refresh);
-            FormClosed += (_, _) => { if (_refresh is not null) _main.RemoveUpdateUiRefresh(_refresh); };
-            RefreshUi();
-            sec.OnWindowOpened();       // 开 WSL 窗那一下顺手读该读的（只在启用那一侧、且没缓存时才进 VM；判据在 Ensure... 里）
-            return;
-        }
-
         _row1.Controls.AddRange(new Control[] { _verTitle, _ver, _btnSkip });
         _row2.Controls.AddRange(new Control[] { _actTitle, _status, _btnDetail });
         _row3.Controls.AddRange(new Control[] { _bar, _x, _phase, _chkEngine, _btnUpgrade });
-        // DEC-107：win 这一支不再拼第二段（Ninfer 的 WSL 那一支搬去自己的窗了）—— 三个控件控制台列表
-        // 与 DEC-097③ 之前的主段一字不差，另两模块那一窗的形状因此原样不变。
         Controls.AddRange(new Control[] { _grp, _row1, _h1, _row2, _h2, _row3, _h3, _btnClose });
 
         // 语义全部沿用设置页那三枚（同一批 MainForm 出口，不另写一套流程）
@@ -178,8 +142,6 @@ internal sealed class UpdateForm : Form
     {
         int pad = UiTheme.S(this, PadX), lw = UiTheme.S(this, LabelW), gap = UiTheme.S(this, Gap);
         int rh = UiTheme.S(this, RowH), right = ClientSize.Width - pad;
-
-        if (_side == "wsl") { LayoutWslRows(pad, lw, gap, rh, right); return; }
 
         // DEC-061：按钮宽度要在**定位之前**定好。以前放在末尾，「跳过」→「取消跳过」、「检查更新」→「查看更新内容」
         // 这种变宽的字，第一次摆位用的是旧宽度 → 右端超出内缩边距，要等下一次广播重排才自愈（状态文字的最大宽同理）。
@@ -229,46 +191,11 @@ internal sealed class UpdateForm : Form
         // 第三行收起时（没查过 / 已是最新），页脚那条线要跟到第二行下面，别留一段空白
         // 第三行收起时不再画页脚那条线——第二行下面那条已经够了，画两条会挤成一道双线
         int footTop = _row3.Visible ? _row3.Bottom : _row2.Bottom + UiTheme.S(this, 10);
-        // DEC-107：win 这一支不再有"第二段"（Ninfer 的 WSL 那一支有自己的窗了）—— 页脚直接跟第三行走。
+        // 三模块同一扇窗、没有第二段 —— 页脚直接跟第三行走。
         _h3.Visible = _row3.Visible;
         _h3.SetBounds(pad, footTop + UiTheme.S(this, 10), ClientSize.Width - pad * 2, 1);
         _btnClose.SetBounds(right - _btnClose.Width, _h3.Bottom + UiTheme.S(this, 10), _btnClose.Width, _btnClose.Height);
         ClientSize = new Size(ClientSize.Width, Math.Max(UiTheme.S(this, 180), _btnClose.Bottom + UiTheme.S(this, 14)));
-    }
-
-    /// <summary>WSL 窗的摆位（DEC-107）：一行「版本｜值｜更新…」+（忙时）阶段行 + 关闭。
-    /// 硬口径与主窗同一套：值落在值列、按钮恒最右一枚、行间一条分隔线（摆位数出自同一个 lw/gap）。</summary>
-    void LayoutWslRows(int pad, int lw, int gap, int rh, int right)
-    {
-        _btnSec!.Width = W(_btnSec.Text);
-        _btnClose.Width = W(_btnClose.Text);
-        _grp.Location = new Point(pad, UiTheme.S(this, 13));
-        _row1.SetBounds(0, _grp.Bottom + UiTheme.S(this, 6), ClientSize.Width, rh);
-        _row1.Visible = true;
-        _h1.SetBounds(pad, _row1.Bottom, ClientSize.Width - pad * 2, 1);
-        CenterV(_verTitle, _row1);
-        _secVer!.MaximumSize = new Size(Math.Max(UiTheme.S(this, 120),
-            right - (_verTitle.Left + lw) - _btnSec.Width - gap * 2), 0);
-        _secVer.Location = new Point(_verTitle.Left + lw, _verTitle.Top);
-        _btnSec.SetBounds(right - _btnSec.Width, (_row1.Height - _btnSec.Height) / 2, _btnSec.Width, _btnSec.Height);
-
-        // 第三行：忙时 = 进度条 + 阶段名；闲时若有结果 = 那一行状态回显（DEC-110③，两者不并存，同一个家）。
-        // 显隐判据 = "这一条链在忙" 或 "有一条查过的结果要交代"。
-        _row3.Visible = _barShown || _memoShown;
-        _row3.SetBounds(0, _h1.Bottom + UiTheme.S(this, 10), ClientSize.Width, rh);
-        int bx = _verTitle.Left + lw;
-        _bar.SetBounds(bx, _row3.Height / 2 - UiTheme.S(this, 3), UiTheme.S(this, 150), UiTheme.S(this, 6));
-        _phase.Location = new Point(_bar.Right + UiTheme.S(this, 10), (_row3.Height - _phase.Height) / 2);
-        // 状态文字左边缘落在值列上（与上方版本值同列 = 硬口径，同 win 窗第二行的状态行一个规矩）
-        _status.MaximumSize = new Size(Math.Max(UiTheme.S(this, 100), right - bx), 0);
-        _status.Location = new Point(bx, (_row3.Height - _status.Height) / 2);
-        _status.Visible = _memoShown && !_barShown;
-        _bar.Visible = _barShown;
-        int footTop = _row3.Visible ? _row3.Bottom : _row1.Bottom;
-        _h3.Visible = _row3.Visible;
-        _h3.SetBounds(pad, footTop + UiTheme.S(this, 10), ClientSize.Width - pad * 2, 1);
-        _btnClose.SetBounds(right - _btnClose.Width, _h3.Bottom + UiTheme.S(this, 10), _btnClose.Width, _btnClose.Height);
-        ClientSize = new Size(ClientSize.Width, Math.Max(UiTheme.S(this, 120), _btnClose.Bottom + UiTheme.S(this, 14)));
     }
 
     void CenterV(Label l, Panel row) => l.Location = new Point(UiTheme.S(this, PadX), (row.Height - l.Height) / 2);
@@ -282,31 +209,8 @@ internal sealed class UpdateForm : Form
         var offer = _v.Offer();
         var (memo, memoColor) = _v.StatusMemo();
         bool busy = _v.UpdateBusy();                    // 两条链互斥共用一个忙态：按钮置灰认它（DEC-106）
-        bool secBusy = _v.Secondary?.Busy?.Invoke() ?? false;              // WSL 那条链自己在忙（DEC-107 的判据位）
 
-        if (_side == "wsl")
-        {
-            // DEC-107：WSL 窗只认自己那条链 —— 版本、按钮字态、忙时阶段行；结果落 toast/日志（DEC-106 口径不变）。
-            // DEC-110③：改成都要落 —— 这一行闲时显示查出来的结果（已是最新 / 检查失败 / 已升级…），
-            // 与另三扇窗的 memo 那一行同口径；忙时让位给进度条与阶段名。
-            _secVer!.Text = _v.Secondary!.Version();
-            var secText = _v.Secondary.ButtonText?.Invoke() ?? _v.Secondary.ActionLabel;
-            if (_btnSec!.Text != secText) _btnSec.Text = secText;
-            _btnSec.Enabled = !busy;                    // 两条链互斥：另一条在忙也点不动
-            _barShown = secBusy;
-            _bar.Fraction = -1;                          // WSL 链没有百分比，只走不确定态
-            _bar.Visible = _barShown;
-            _phase.Text = secBusy ? offer.Phase : "";    // 阶段名（"检查 WSL 更新（git fetch）…"/"重编 WSL 引擎（…）"）
-            _phase.Visible = _phase.Text.Length > 0;
-            var (wslMemo, wslMemoColor) = _v.Secondary.StatusMemo?.Invoke() ?? ("", UiTheme.TextMuted);
-            _status.Text = wslMemo;
-            _status.ForeColor = wslMemoColor;
-            _memoShown = wslMemo.Length > 0;
-            PerformLayout();
-            return;
-        }
-        bool ownBusy = busy && !secBusy;                // win 窗：另一条链忙 = 这里一个字都不多写
-
+        bool ownBusy = busy;
         _ver.Text = _v.CurrentVersion();
         if (offer.Show)
         {
@@ -369,30 +273,14 @@ internal sealed class UpdateForm : Form
     internal FormStartPosition StartPositionForTest => StartPosition;
     internal bool ButtonsEnabledForTest() => _btnSkip.Enabled && _btnDetail.Enabled && _btnUpgrade.Enabled;
     internal string VersionTextForTest() => _ver.Text;
-    /// <summary>DEC-107：本窗是不是 WSL 那扇（一后端一窗之后，窗的种类本身也是一条可断言的判据）。</summary>
-    internal bool IsWslWindowForTest => _side == "wsl";
-    /// <summary>DEC-097③：主段那行标题（Ninfer 是一模块两窗之一，必须自己报名开的是哪一侧）。</summary>
+    /// <summary>主段那行标题（自检/出图用）。</summary>
     internal string PrimaryTitleForTest => _grp.Text;
-    /// <summary>DEC-107 自检/出图用：WSL 窗那行"标题｜版本｜按钮字"；win 窗返回空串（它没有第二段了）。</summary>
-    internal string SecondaryForTest() =>
-        _side != "wsl" || _secVer is null || _btnSec is null
-            ? "" : _grp.Text + "｜" + _secVer.Text + "｜" + _btnSec.Text;
-    /// <summary>DEC-110③：WSL 窗那一行结果回显的意图值（文本 + 出不出面 + 进度条在不在）。
-    /// 一律读意图位不读 <c>Control.Visible</c>（窗没显示时那是含祖先的有效可见性 = 空判据，BUG-043 的教训）。</summary>
-    internal string WslStatusForTest() => _side != "wsl" ? ""
-        : _status.Text + "|" + (_memoShown ? 1 : 0) + "|" + (_barShown ? 1 : 0);
-    /// <summary>DEC-106 自检用：WSL 窗那枚按钮当前可不可点（忙时置灰；灰的按钮 BM_CLICK 也点不动）。</summary>
-    internal bool SecondaryEnabledForTest() => _btnSec?.Enabled ?? false;
-    /// <summary>WSL 窗那一行的值有没有落在值列上（与「版本」标题按 LabelW 同列 = 硬口径，出图台量的那个数）。</summary>
-    internal bool SecondaryAlignsForTest() =>
-        _side == "wsl" && _secVer is not null
-        && _secVer.Left == _verTitle.Left + UiTheme.S(this, LabelW);
     // DEC-061 自检用：四枚按钮的右边缘都要落在内缩边距之内（换字后不许超出；以前宽度在摆位之后才改，
     // 「跳过」→「取消跳过」这种变宽的那一帧会顶出右边距）
     internal bool ButtonsFitForTest()
     {
         int right = ClientSize.Width - UiTheme.S(this, PadX);
-        foreach (var b in new Control?[] { _btnSkip, _btnDetail, _btnUpgrade, _btnClose, _btnSec })
+        foreach (var b in new Control?[] { _btnSkip, _btnDetail, _btnUpgrade, _btnClose })
             if (b is not null && b.Right > right) return false;
         return true;
     }

@@ -246,12 +246,12 @@ public partial class MainForm
         // 「服务怎么跑」那一档（NinferPort / NinferInternalPort / 两份空闲阈值 / 显存互斥处理 / 两个后端开关 /
         //  目录与发行版 / 自动启动 / 跳过位）**照旧落 [Current]**，别把它们加进这张表。
         nameof(Settings.NinferCtx), nameof(Settings.NinferKvDtype), nameof(Settings.NinferPool),
-        nameof(Settings.NinferHostKib), nameof(Settings.NinferConcurrency), nameof(Settings.NinferPrefill),
-        nameof(Settings.NinferSlots), nameof(Settings.NinferPending), nameof(Settings.NinferPendingSec),
+        nameof(Settings.NinferHostKib), nameof(Settings.NinferPrefill),
+        "NinferConcurrency", "NinferSlots", "NinferPending", "NinferPendingSec",   // 2026-12-16 字段随 WSL 删，旧 ini 键仍退役
         nameof(Settings.NinferSpec), nameof(Settings.NinferDraft), nameof(Settings.NinferMaxTokens),
         nameof(Settings.NinferTemperature), nameof(Settings.NinferTopP),
         nameof(Settings.NinferTopK), nameof(Settings.NinferPresence), nameof(Settings.NinferEffort),
-        nameof(Settings.NinferLmHead), nameof(Settings.NinferVision), nameof(Settings.NinferPreserve),
+        nameof(Settings.NinferLmHead), "NinferVision", "NinferPreserve",   // 同上：旧键仍退役
         // DEC-122③：Strata 那 17 格模型家底的**重复副本**也退役 —— 它们每次提交保存时与当次选中模型的
         // [Model:<tag>] 记录从同一份值写两处（ApiModel / Gpu / LayerSplit / Context / Kv / KvResident / Spec /
         // SpecMinP / ExpertCache / Prefill / Vision / VramReserveMib / ArenaPinGib / HeadLate / ExtraArgs /

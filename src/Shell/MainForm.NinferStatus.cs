@@ -205,16 +205,12 @@ public partial class MainForm
         var sec = ReadNinferSections().FirstOrDefault(x => string.Equals(x.Name, tag, StringComparison.OrdinalIgnoreCase));
         if (sec is null) return null;
         var s = _config.Current;
-        var backend = SecBackend(sec) ?? ActiveNinferBackend(s);
         long bytes = 0;
         try
         {
-            if (backend == NinferIni.BackendWin)
-            {
-                var path = NinferWinArtifactPath(s, sec.File);
-                if (path.Length > 0 && File.Exists(path)) bytes = new FileInfo(path).Length;
-            }
-            else bytes = _ninferWslFiles.FirstOrDefault(f => string.Equals(f.File, sec.File, StringComparison.Ordinal)).Bytes;
+            var path = NinferWinArtifactPath(s, sec.File);
+            if (path.Length == 0 || !File.Exists(path)) return null;
+            bytes = new FileInfo(path).Length;
         }
         catch { }
         if (bytes <= 0) return null;      // 件不在 / WSL 那侧还没扫到 = 这一格空着（与升级前同形），这条也不判
@@ -227,7 +223,7 @@ public partial class MainForm
             return Math.Round(hintGiB, 1);
         var toks = NinferIni.Split(sec.Args);
         long pool = long.TryParse(NinferIni.FlagValue(toks, "kv-capacity"), out var p) ? p : 55296;
-        var dtype = NinferIni.FlagValue(toks, "kv-dtype") is { Length: > 0 } d ? d : backend == NinferIni.BackendWsl ? "rk4v4-e8" : "k8v4";
+        var dtype = NinferIni.FlagValue(toks, "kv-dtype") is { Length: > 0 } d ? d : "k8v4";
         return NinferGpuNeedGiB(bytes, pool, dtype);
     }
 

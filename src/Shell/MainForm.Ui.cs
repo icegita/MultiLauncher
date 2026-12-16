@@ -109,7 +109,7 @@ public partial class MainForm
             var upd = new TinyUpdate { Backdrop = backdrop, Size = new Size(UiTheme.S(this, 12), UiTheme.S(this, 12)) };
             upd.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             upd.SetBounds(row.Width - upd.Width, (row.Height - upd.Height) / 2, upd.Width, upd.Height);
-            upd.Click += (_, _) => OpenUpdateWindow(_activeModule, this, UpdateSideFor(_activeModule));
+            upd.Click += (_, _) => OpenUpdateWindow(_activeModule, this);
             vw -= UiTheme.S(this, 18);        // 值列让宽给按钮（整行不变宽）；版本串 ~14 字符仍放得下
             vRightPad = UiTheme.S(this, 18);  // 值的右缘再往左收一个按钮位 + 间距
             row.Controls.Add(upd);

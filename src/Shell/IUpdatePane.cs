@@ -18,9 +18,6 @@ internal interface IUpdatePane
     string DisplayName { get; }
     /// <summary>主段标题；null = 用 DisplayName（单段模块的既有口径）。</summary>
     string? PrimarySectionTitle { get; }
-    /// <summary>一模块两窗的第二段（Ninfer-WSL）；null = 这一扇没有第二段。</summary>
-    UpdateSection? Secondary { get; }
-
     /// <summary>第二、三行的数据源（有没有新版本 / 被跳过那一版 / 阶段与进度）。</summary>
     UpdateOffer Offer();
     /// <summary>第二行那句状态话与颜色（检查中 / 已是最新 / 检查失败）。</summary>

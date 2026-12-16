@@ -23,7 +23,6 @@ internal sealed partial class SettingsForm : Form
     Label? _lblVerLocal;
     Label? _lblLlamaVer;
     Label? _lblNinferVer;               // DEC-096：Ninfer 那条更新链把版本换掉了，这一行要跟着重读
-    Label? _lblNinferWslVer;            // DEC-097③：同一个窗里 WSL 那一侧的版本（读的是 VM 里的 git 提交）
     Label? _lblAppUpdate;               // DEC-202：关于页「更新」那一行（本程序自更新的状态值）
     RoundedTextBox? _boxAppUpdateUrl;    // DEC-202：关于页「更新源」那一格（自检要断它可编辑）
     RoundedTextBox? _boxLlamaDir;
@@ -121,11 +120,6 @@ internal sealed partial class SettingsForm : Form
             }
             // DEC-096：Ninfer 模块内部还有两枚后端开关（至少启用一个 / 关掉那一侧前先停服务），
             // 判据与上面那条同形状，只是这一层在模块里面；「显存互斥处理」那一格只认那两个词（DEC-097②）。
-            if (_main.NinferBackendAtSave(_s) is { } backendErr)
-            {
-                Dialogs.Message(this, "Ninfer 后端", backendErr, danger: true);
-                return;
-            }
             if (MainForm.GpuMutexProblem(_s) is { } mutexErr)
             {
                 Dialogs.Message(this, "显存互斥处理", mutexErr, "填错的值会让「排队等显存」那一档静默失效，所以这里拦下。", danger: true);
@@ -201,11 +195,6 @@ internal sealed partial class SettingsForm : Form
         {
             _lblNinferVer.Text = _main.NinferVersionForSettings();
             _lblNinferVer.Parent?.PerformLayout();
-        }
-        if (_lblNinferWslVer is not null)
-        {
-            _lblNinferWslVer.Text = _main.NinferWslVersionForSettings();
-            _lblNinferWslVer.Parent?.PerformLayout();
         }
         // DEC-202：关于页「更新」那一行也吃这条广播（探到新版 / 检查失败当场变，不靠重开设置页）
         if (_lblAppUpdate is not null)

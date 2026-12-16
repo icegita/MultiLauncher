@@ -96,38 +96,53 @@ internal static partial class SelfTest
                 MainForm.TrainedContextOf(new List<string> { "--max-context", "262144" }) == 262144
                 && MainForm.TrainedContextOf(new List<string> { "--max-context", "524288", "--rope-scaling", "yarn", "--rope-scale", "2" }) == 262144
                 && MainForm.TrainedContextOf(new List<string> { "--max-context", "524288", "--rope-scale", "4" }) == 131072);
-            var s512 = BaseCase();
-            s512.Context = "524288";
-            if (Materialize(s512, out var n512, out var e512))
+            // 2026-12-16：这四条以前拿 target 那份真实模板当「训练长度」基准，模板一旦被调成 512K
+            //（F://Strata 那份如今 --max-context=524288 且自带 fit_max_tokens:true），「物化到 512K」就不再是
+            // 超训练长度、fit 也歪打正着被模板自带的 true 满足 —— 用例红绿被「用户机器上恰好是什么配置」
+            // 绑架（BUG-052 同族，口径同 DEC-126 的「走真路径先喂样本」）。改成自建受控夹具：训练长度写死
+            // 262144、无 fit 键、无 rope flags，无论真实模板被改成什么都不影响这几条判据。产品逻辑一字未改。
+            var ropeRoot = MainForm.Scratch("rope-root");
+            try
             {
-                var a512 = ArgList(n512);
-                Check("物化到 512K：--rope-scaling yarn 与 --rope-scale 2 自动出现在 args 里",
-                    Value(a512, "--rope-scaling") == "yarn" && Value(a512, "--rope-scale") == "2"
-                    && Value(a512, "--max-context") == "524288",
-                    "--rope-scaling=" + (Value(a512, "--rope-scaling") ?? "无") + " --rope-scale=" + (Value(a512, "--rope-scale") ?? "无"));
-                var sBack = BaseCase();
-                sBack.Context = seeded.Context;
-                if (Materialize(sBack, out var nBack, out _))
-                    Check("改回训练长度以内：那两枚自动摘掉（不许把上一次的 yarn 留在文件里）",
-                        Value(ArgList(nBack), "--rope-scaling") is null && Value(ArgList(nBack), "--rope-scale") is null);
-                else Check("回落那一发物化成功", false);
+                Directory.CreateDirectory(ropeRoot);
+                File.WriteAllText(Path.Combine(ropeRoot, "strata-rope.json"),
+                    "{\"args\":[\"--max-context\",\"262144\",\"--pack\",\"x\"],\"port\":8080}",
+                    new UTF8Encoding(false));
+                Settings RopeCase(string ctx)
+                {
+                    var rc = BaseCase();
+                    rc.Root = ropeRoot; rc.Model = "rope"; rc.Context = ctx; rc.Vision = "none";
+                    return rc;
+                }
+                var s512 = RopeCase("524288");
+                if (Materialize(s512, out var n512, out var e512))
+                {
+                    var a512 = ArgList(n512);
+                    Check("物化到 512K：--rope-scaling yarn 与 --rope-scale 2 自动出现在 args 里",
+                        Value(a512, "--rope-scaling") == "yarn" && Value(a512, "--rope-scale") == "2"
+                        && Value(a512, "--max-context") == "524288",
+                        "--rope-scaling=" + (Value(a512, "--rope-scaling") ?? "无") + " --rope-scale=" + (Value(a512, "--rope-scale") ?? "无"));
+                    var sBack = RopeCase("262144");
+                    if (Materialize(sBack, out var nBack, out _))
+                        Check("改回训练长度以内：那两枚自动摘掉（不许把上一次的 yarn 留在文件里）",
+                            Value(ArgList(nBack), "--rope-scaling") is null && Value(ArgList(nBack), "--rope-scale") is null);
+                    else Check("回落那一发物化成功", false);
+                }
+                else Check("512K 用例物化成功", false, e512);
+                // DEC-098④ 续：同一个触发条件下顺带补 fit_max_tokens（夹具模板无此键 → 壳补 true）。
+                var sFit = RopeCase("524288");
+                if (Materialize(sFit, out var nFit, out _))
+                    Check("超训练长度且模板没写过 fit_max_tokens → 物化出来是 true（客户端不该被 400 弹回来）",
+                        nFit?["fit_max_tokens"]?.GetValue<bool>() == true,
+                        (nFit?["fit_max_tokens"]?.ToJsonString() ?? "没有这一键"));
+                else Check("fit_max_tokens 用例物化成功", false);
+                var sFitBack = RopeCase("262144");
+                if (Materialize(sFitBack, out var nFitBack, out _))
+                    Check("回到训练长度以内：这一枚跟着消失（物化每次从模板全量重建，不许留上一次的 true）",
+                        nFitBack?["fit_max_tokens"] is null,
+                        nFitBack?["fit_max_tokens"]?.ToJsonString() ?? "没有这一键");
             }
-            else Check("512K 用例物化成功", false, e512);
-            // DEC-098④ 续：同一个触发条件下顺带补 `fit_max_tokens`（超训练长度 = 长提示 + 大 max_tokens 的局面，
-            // 引擎默认对装不下的 max_tokens 回 400）；**模板里写过就照模板的**，那是他手编的那份、壳只读。
-            var sFit = BaseCase();
-            sFit.Context = "524288";
-            if (Materialize(sFit, out var nFit, out _))
-                Check("超训练长度且模板没写过 fit_max_tokens → 物化出来是 true（客户端不该被 400 弹回来）",
-                    nFit?["fit_max_tokens"]?.GetValue<bool>() == true,
-                    (nFit?["fit_max_tokens"]?.ToJsonString() ?? "没有这一键"));
-            else Check("fit_max_tokens 用例物化成功", false);
-            var sFitBack = BaseCase();
-            sFitBack.Context = seeded.Context;
-            if (Materialize(sFitBack, out var nFitBack, out _))
-                Check("回到训练长度以内：这一枚跟着消失（物化每次从模板全量重建，不许留上一次的 true）",
-                    nFitBack?["fit_max_tokens"] is null,
-                    nFitBack?["fit_max_tokens"]?.ToJsonString() ?? "没有这一键");
+            catch (Exception ex) { Check("rope/fit 的模板夹具建得出来", false, ex.Message); }
             {
                 var fitRoot = MainForm.Scratch("fit-root");
                 try

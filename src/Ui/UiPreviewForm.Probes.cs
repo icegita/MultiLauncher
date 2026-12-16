@@ -483,31 +483,14 @@ internal sealed partial class UiPreviewForm : Form
             Shoot(lf, "update-10-llama-发现新版本.png");
             main.ClearLlamaOfferForTest();
             Shoot(lf, "update-11-llama-没查过.png");
-            // DEC-096/107：Ninfer 现在**一后端一窗** —— WIN 走三行窗（主段标题「WIN 后端」、没有第二段了），
-            // WSL 走自己的小窗（一行版本 + 一枚「更新…」+ 忙时阶段行）。两扇都拍。
+            // Ninfer 2026-12-16 起单后端，与 Strata / llama 同一扇三行窗。
             using var nf = new UpdateForm(main, "ninfer");
             nf.Show();
             main.SetNinferOfferForTest("engine-v0.12.0-x", "2026-10-05T01:00:00Z", skipped: false);
-            Shoot(nf, "update-12-ninfer-WIN后端-发现新版本.png");
+            Shoot(nf, "update-12-ninfer-发现新版本.png");
             main.ClearNinferOfferForTest();
-            Shoot(nf, "update-13-ninfer-WIN后端-没查过.png");
-            using var wslf = new UpdateForm(main, "ninfer", "wsl");
-            wslf.Show();
-            Shoot(wslf, "update-14-ninfer-WSL窗-没查过.png");
-            // DEC-106/107：WSL 那扇的忙态（按钮字 =「重编中…」+ 置灰；阶段行报"在忙哪条链"）
-            main.SetNinferWslBusyForTest("重编中…", "重编 WSL 引擎（VM 里 cmake，可能要几分钟）…");
-            main.SetNinferBusyForTest(true);
-            Shoot(wslf, "update-15-ninfer-WSL重编中.png");
-            main.SetNinferBusyForTest(false);
-            main.SetNinferWslBusyForTest("", "");
-            // DEC-110③：WSL 那扇闲下来的**结果回显**（用户："wsl更新弹窗也应该显示已是最新, 不能仅仅显示在日志区"）。
-            // 忙态那张（15）拍的是进度条 + 阶段名；这一张拍同一条链闲下来之后同一行的另一种内容。
-            main.SetNinferWslMemoForTest("已是最新", false);
-            Shoot(wslf, "update-16-ninfer-WSL窗-已是最新.png");
-            main.SetNinferWslMemoForTest("检查失败", true);
-            Shoot(wslf, "update-17-ninfer-WSL窗-检查失败.png");
-            main.SetNinferWslMemoForTest("", false);
-            uf.Close(); lf.Close(); nf.Close(); wslf.Close();
+            Shoot(nf, "update-13-ninfer-没查过.png");
+            uf.Close(); lf.Close(); nf.Close();
             Console.WriteLine("update: " + ShotCount(args[2], n + "（尝试数）"));      // DEC-138（E-12）
             return;
         }
@@ -615,7 +598,6 @@ internal sealed partial class UiPreviewForm : Form
             main.ClearNinferOfferForTest(); Pump();
             DropShot("kv", "sidebar-18-KV精度下拉展开-Ninfer页.png");
             DropShot("reason", "sidebar-19-思考深度下拉展开-Ninfer页.png");
-            var be = main.BackendToggleGeometryForTest;
             var rfit = main.NinferReasonFitDiagForTest("minimal");
             var rfit2 = main.NinferReasonFitDiagForTest("medium");
             Console.WriteLine("sidebar:  Ninfer 思考深度当前显示 = [" + main.NinferReasonTextForTest + "]");
@@ -624,9 +606,6 @@ internal sealed partial class UiPreviewForm : Form
                               " 富余=" + (rfit.room - rfit.need) + " 字体=" + rfit.font);
             Console.WriteLine("sidebar:  Ninfer KV 格最长档 rk4v4-e8 富余=" + main.NinferKvSlackForTest("rk4v4-e8"));
             Console.WriteLine("sidebar:  Ninfer KV 格控件诊断 " + main.NinferKvBoxDiagForTest());
-            Console.WriteLine("sidebar:  后端方块实测 控件=" + be.Item1 + "x" + be.Item2 +
-                              " 面=" + be.Item3 + "x" + be.Item4 + " 露边=" + be.Item5 +
-                              "（DEC-088/089：150% 下应为 117x93 / 69x45 / 约 8）；两张面 = " + main.BackendFaceForTest);
             var modeGeo = main.ModeToggleGeometryForTest;
             Console.WriteLine("sidebar:  左栏模式条（Strata/llama 那两页）面高=" + modeGeo.FaceH +
                               " 露边=" + modeGeo.Peek + " 控件高=" + modeGeo.ControlH + "（DEC-090：侧栏总高净增 0）");

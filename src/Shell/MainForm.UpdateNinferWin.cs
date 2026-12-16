@@ -369,8 +369,6 @@ public partial class MainForm
             return;
         }
         // 引擎在跑 = 那只 exe 被进程占着，覆盖会失败（或留下半新半旧）—— 先请人停掉，不替他做
-        if (NinferRunning && _ninferRunningBackend == NinferIni.BackendWsl)
-        { LogN("恢复没做：WSL 那一侧在跑，与本机 exe 无关（这一枚只管 WIN 那一只）。"); return; }
         if (NinferRunning)
         {
             LogN("恢复没做：Ninfer 引擎正在跑（WIN 那侧）。先点「停止」，再回来恢复 exe。");

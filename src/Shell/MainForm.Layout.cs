@@ -134,7 +134,6 @@ public partial class MainForm
         {
             ("监听地址", BoxBackdropOf(_txtHost), UiTheme.Card),
             ("保存", BoxBackdropOf(_btnSave), UiTheme.Card),
-            ("后端方块（住行容器）", BoxBackdropOf(_backendToggle), _card1Row?.BackColor ?? UiTheme.Window),
         };
         foreach (var v in _views)
         {

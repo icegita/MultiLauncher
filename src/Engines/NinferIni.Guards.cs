@@ -46,12 +46,11 @@ internal static partial class NinferIni
         return new PageMath(true, needKib, haveKib, text);
     }
 
-    /// <summary>思考档按后端各一张（DEC-086/088：WSL 那代只有 low/medium/xhigh，空白 = --no-thinking；
-    /// WIN 那代是 llama 同款七档）。空白档一律不写字。</summary>
-    public static readonly string[] WslEfforts = { "low", "medium", "xhigh" };
+    /// <summary>思考档 = llama 同款七档（空白档一律不写字）。2026-12-16 WSL 后端移除，只剩这一张；
+    /// backend 形参保留只为兼容既有调用点，恒返回这七档。</summary>
     public static readonly string[] WinEfforts = { "default", "minimal", "low", "medium", "high", "xhigh", "max" };
 
-    public static string[] EffortsFor(string backend) => backend == BackendWsl ? WslEfforts : WinEfforts;
+    public static string[] EffortsFor(string backend) => WinEfforts;
 
     // ---------------- 高级区那几只下拉的项表（**按后端各一张**，原型对照表 = 施工唯一判据源） ----------------
     // 表外的值（段里手写过别的）由 MainForm.SelectWithFallback 补成一项再选中，不静默丢（DEC-076 口径）。
@@ -148,9 +147,8 @@ internal static partial class NinferIni
                 return AllowedKvDtypes.Any(t => string.Equals(t, v, StringComparison.OrdinalIgnoreCase))
                     ? null : "KV 精度只能是 " + string.Join(" / ", AllowedKvDtypes);
             case "spec":
-                var allowed = backend == BackendWsl ? WslSpecs : WinSpecs;
-                return allowed.Any(t => string.Equals(t, v, StringComparison.OrdinalIgnoreCase))
-                    ? null : $"{(backend == BackendWsl ? "WSL" : "WIN")} 这一代投机方式只能是 " + string.Join(" / ", allowed) +
+                return WinSpecs.Any(t => string.Equals(t, v, StringComparison.OrdinalIgnoreCase))
+                    ? null : "投机方式只能是 " + string.Join(" / ", WinSpecs) +
                              "（件里没那个头 = 引擎 FATAL missing component，几秒就退）";
             default: return null;
         }
@@ -162,7 +160,6 @@ internal static partial class NinferIni
     // 但去掉的那四档引擎仍认 —— 老文件里手写过的照旧读得出、保存不拦（不静默丢用户的写法）。
     internal static readonly string[] AllowedKvDtypes =
         { "bf16", "int8", "fp8", "nvfp4", "k8v4", "rk8v4", "rk4v4", "rk4v4-e8", "rk2v4-e8" };
-    internal static readonly string[] WslSpecs = { "mtp", "dflash" };
     /// <summary>WIN 那一代的投机方式白名单。原本只有 `dflash2`（老两件 gsq / swift 带的都是 dflash2 草稿头）；
     /// DEC-187 起补 `mtp`：`Qwen3.8-27B-Coder390-…-Q4MTP / Q3MTP` 两件带的是 **MTP 头**（仓库口径：MTP 与 DFlash2 互斥），
     /// 本机 2026-10-17 就是用 `--spec mtp --draft-tokens 12` 跑通的（见 D:\infer-engine\调优记录-Coder390-LynnStyle.md）。

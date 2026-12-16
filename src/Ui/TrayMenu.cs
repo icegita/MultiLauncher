@@ -67,7 +67,7 @@ public partial class MainForm
         menu.Items.Clear();
         menu.Items.Add(MenuItem("显示主界面", (_, _) => ShowFromTray()));
         // DEC-202：「本程序」那一项在「设置」上方（方案 §4.3 定的行序）。它不是模块，
-        // 所以不用 UpdateSidesFor 那一套；文字三态另写一处（AppUpdateMenuLabel —— 别塞进按模块表认键的 UpdateMenuLabel）
+        // 文字三态另写一处（AppUpdateMenuLabel —— 别塞进按模块表认键的 UpdateMenuLabel）
         menu.Items.Add(MenuItem(AppUpdateMenuLabel(), (_, _) => OpenAppUpdateWindow(null), AppUpdateMenuEnabled()));
         menu.Items.Add(MenuItem("设置", (_, _) => OpenSettingsFromTray()));
         menu.Items.Add(new ToolStripSeparator());
@@ -79,10 +79,7 @@ public partial class MainForm
             string key = m.Key;
             menu.Items.Add(MenuItem("启动服务", (_, _) => StartModule(key), !running));
             menu.Items.Add(MenuItem("停止服务", (_, _) => StopModule(key), running));
-            // DEC-107：Ninfer 是"一后端一窗" → 这一组多一枚（「检查更新 · WIN」「检查更新 · WSL」）；
-            // 另两模块 UpdateSidesFor 只给一枚 = 菜单文字与上一版一字不变。
-            foreach (var side in UpdateSidesFor(m.Key))
-                menu.Items.Add(MenuItem(UpdateMenuText(key, side), (_, _) => UpdateModule(key, side), UpdateMenuEnabled(key)));
+            menu.Items.Add(MenuItem(UpdateMenuText(key), (_, _) => UpdateModule(key), UpdateMenuEnabled(key)));
         }
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(MenuItem("退出", (_, _) => ExitApp()));
@@ -94,11 +91,8 @@ public partial class MainForm
 
     // DEC-058：托盘的「检查更新」不再后台悄悄查（那样主窗藏着时完全没有落点），改成**打开该模块的更新窗并立刻查一次**。
     // 升级进行中这条读「升级中…」并置灰——窗里那枚小 X 才是取消的地方，别在菜单上再开一个口。
-    // DEC-107：Ninfer 一后端一窗 → 它这一组列两枚（WIN / WSL），各开各的窗。
-    internal static string[] UpdateSidesFor(string key) => key == MainForm.NinferKey ? new[] { "win", "wsl" } : new[] { "win" };
-
-    void UpdateModule(string key, string side) => OpenUpdateWindow(key, null, side);
-    string UpdateMenuText(string key, string side) => UpdateMenuLabel(key, side);
+    void UpdateModule(string key) => OpenUpdateWindow(key, null);
+    string UpdateMenuText(string key) => UpdateMenuLabel(key);
     internal bool UpdateMenuEnabled(string key) => !View(key).UpdateBusy();
 
     // 托盘「设置」：只弹设置页、**不显示主窗**（用户 2026-10-03 要的行为）。

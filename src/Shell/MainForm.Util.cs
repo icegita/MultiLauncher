@@ -162,9 +162,6 @@ public partial class MainForm
         var oldIdle = _config.Current.IdleStopMinutes;
         // 第 0 轮那张表的口径：**别再点名"两个模块"** —— 启用位按模块表逐个记旧值，加模块这里自动跟着走
         var oldOn = ModuleRegistry.All.ToDictionary(m => m.Key, m => m.Enabled(_config.Current));
-        var oldWslOn = _config.Current.NinferWslOn;
-        var oldWslDir = _config.Current.NinferWslModelDir;
-        var oldDistro = _config.Current.NinferDistro;
         CopySettingsWindowFields(s, _config.Current);
         // 2026-10-02 反馈（BUG-027）：设置窗打开前，主窗口可能刚改过参数还没落盘——先把界面实时值收进
         // _config.Current 再推（不收就会被旧的已保存值把主界面上刚改的格子盖回去）。
@@ -191,16 +188,10 @@ public partial class MainForm
         if (moduleChanged)
             foreach (var v in _views)
                 if (!v.EnabledIn(_config.Current)) v.ClearExternalProbe();
-        // DEC-096：Ninfer 那一侧的 WSL 开关 / 发行版 / 模型目录变了要重扫 VM（关掉就别再拉 wsl.exe）
-        bool ninferScanNeeded = _config.Current.NinferWslOn != oldWslOn
-                              || moduleChanged
-                              || !string.Equals(oldWslDir, _config.Current.NinferWslModelDir, StringComparison.Ordinal)
-                              || !string.Equals(oldDistro, _config.Current.NinferDistro, StringComparison.Ordinal);
         // DEC-079：llama_models.ini 的路径已固定（= exe 同目录），设置页不再能指走，
         // 所以这里只剩「换了 Strata 目录」与「模块开关变了」两种情况要重扫
         if (rootChanged || moduleChanged)
             RefreshModels();
-        if (ninferScanNeeded) RefreshNinferWslArtifacts();
         if (moduleChanged)
             Log("模块状态：" + string.Join("、", ModuleRegistry.All.Select(m =>
                 m.DisplayName + (m.Enabled(_config.Current) ? " 启用" : " 停用（全隐身：不扫描 / 不探活 / 不起服务）"))));
@@ -251,17 +242,10 @@ public partial class MainForm
         to.AppUpdateUrl = from.AppUpdateUrl;
         // —— Ninfer（DEC-096）：设置页 Ninfer 节负责的那一批；段级格子（args 里那些）不走这条路 ——
         to.EnableNinfer = from.EnableNinfer;
-        to.NinferWinOn = from.NinferWinOn;
-        to.NinferWslOn = from.NinferWslOn;
         to.NinferDir = from.NinferDir;
-        to.NinferDistro = from.NinferDistro;
-        to.NinferWslModelDir = from.NinferWslModelDir;
-        to.NinferWslBin = from.NinferWslBin;
         to.NinferUpdateUrl = from.NinferUpdateUrl;
-        to.NinferWslUpdateUrl = from.NinferWslUpdateUrl;   // DEC-110④：WSL 那条链的上游仓库（留空 = 沿用仓库自己的 origin）
         to.NinferInternalPort = from.NinferInternalPort;
         to.NinferIdleWin = from.NinferIdleWin;
-        to.NinferIdleWsl = from.NinferIdleWsl;
         // DEC-157：这一对升到三模块共用（改名 GpuMutex / GpuWakeWaitSec），落点仍在 [Current]、仍由设置页「通用」那一节管
         to.GpuMutex = from.GpuMutex;
         to.GpuWakeWaitSec = from.GpuWakeWaitSec;

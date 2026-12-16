@@ -139,21 +139,16 @@ public partial class MainForm
     /// 它从此走"表外旗标原样透传"那条路（<see cref="NinferIni.Build"/> 不摘不追加），
     /// 起前护栏照旧判**实际命令行**上有没有 `--max-shared-prefixes 0`（缺了/非 0 = 拒绝启动并说明）。
     /// 表外的旗标（界面上没格）在起服务时**原样透传**，不摘不追加（见 <see cref="NinferIni.Build"/>）。</summary>
-    internal static bool FlagShown(string flag, string backend) => flag switch
+    internal static bool FlagShown(string flag, string backend = NinferIni.BackendWin) => flag switch
     {
         "max-shared-prefixes" => false,      // DEC-107：整格去掉（旗标仍从段里透传，护栏仍在）
-        "host-kv-mib" or "temperature" or "top-p" or "top-k" or "presence-penalty"
-            => backend == NinferIni.BackendWin,
         "max-concurrency" or "max-pending-requests" or "pending-timeout-ms" or "device-state-slots"
-            or "vision" or "preserve-thinking" or "no-thinking"
-            => backend == NinferIni.BackendWsl,
+            or "vision" or "preserve-thinking" or "no-thinking" => false,   // 这些旗标只有 WSL 那一代有格子；2026-12-16 已随后端移除
         _ => true,
     };
 
-    /// <summary>思考深度那一格在 WSL 侧的空白档 = 写 <c>--no-thinking</c>（原型对照表第 18 问那一行）；
-    /// WIN 侧空白 = 一个字都不写。所以界面上"空白"在这两代不是同一件事，映射只有这一个家。</summary>
-    internal static string NinferNoThinkingValue(Settings s, string backend) =>
-        backend == NinferIni.BackendWsl && s.NinferEffort.Trim().Length == 0 ? "1" : "";
+    /// <summary>空白思考档 = 一个字都不写（WIN 口径）。backend 形参保留只为兼容既有调用点。</summary>
+    internal static string NinferNoThinkingValue(Settings s, string backend = NinferIni.BackendWin) => "";
 
     // ---------------- 「保存」要写的编辑清单（界面值 vs 生效值） ----------------
 
@@ -164,11 +159,7 @@ public partial class MainForm
         "kv-dtype" => s.NinferKvDtype.Trim(),
         "kv-capacity" => s.NinferPool.Trim(),
         "host-kv-mib" => s.NinferHostKib.Trim(),
-        "max-concurrency" => s.NinferConcurrency.Trim(),
         "prefill-chunk" => s.NinferPrefill.Trim(),
-        "device-state-slots" => s.NinferSlots.Trim(),
-        "max-pending-requests" => s.NinferPending.Trim(),
-        "pending-timeout-ms" => s.NinferPendingSec.Trim(),
         "spec" => s.NinferSpec.Trim(),
         "draft-tokens" => s.NinferDraft.Trim(),
         "default-max-tokens" => s.NinferMaxTokens.Trim(),
@@ -178,8 +169,6 @@ public partial class MainForm
         "presence-penalty" => s.NinferPresence.Trim(),
         "default-reasoning-effort" => s.NinferEffort.Trim(),
         "lm-head-draft" => s.NinferLmHead ? "1" : "",
-        "vision" => s.NinferVision ? "1" : "",
-        "preserve-thinking" => s.NinferPreserve ? "1" : "",
         "no-thinking" => NinferNoThinkingValue(s, backend),        // WSL 那侧的空白档 = 写这一枚（WIN 那侧没这枚旗标）
         _ => "",
     };
@@ -191,9 +180,9 @@ public partial class MainForm
 
     // —— 同一格位两代各一只控件的那三档（WSL 文本框 / WIN 下拉）：**读界面只有一个家**，
     //    别在 CollectSettings 与 NinferUiValue 两处各写一遍 ternary（口径同 ModelLoadedBadgeFor）——
-    string NinferPoolValue()   => ActiveNinferBackend(_config.Current) == NinferIni.BackendWsl ? _txtNinferPoolWsl.Text.Trim()   : _cboNinferPool.Selected?.Tag as string ?? "";
-    string NinferDraftValue()  => ActiveNinferBackend(_config.Current) == NinferIni.BackendWsl ? _txtNinferDraftWsl.Text.Trim()  : _txtNinferDraft.Text.Trim();
-    string NinferPrefillValue() => ActiveNinferBackend(_config.Current) == NinferIni.BackendWsl ? _txtNinferPrefillWsl.Text.Trim() : _cboNinferPrefill.Selected?.Tag as string ?? "";
+    string NinferPoolValue()   => _cboNinferPool.Selected?.Tag as string ?? "";
+    string NinferDraftValue()  => _txtNinferDraft.Text.Trim();
+    string NinferPrefillValue() => _cboNinferPrefill.Selected?.Tag as string ?? "";
 
     /// <summary>界面值 → 一份编辑清单（只装与"当前生效值"真不一样的；留空 = 摘掉那枚旗标）。
     /// 排队超时在这里换算：界面按秒填、argv 要毫秒。</summary>
@@ -282,8 +271,7 @@ public partial class MainForm
             LogN("还没选中 Ninfer 模型，这些参数没处写（只存了软件自己的设置）。");
             return SegWrite.Failed;
         }
-        var backend = NinferBackendOf(s, tag);
-        var edits = NinferSectionEdits(s, backend, _ninferEffective);
+        var edits = NinferSectionEdits(s, ActiveBackend, _ninferEffective);
         if (edits.Count == 0) return SegWrite.Nothing;
         if (WriteNinferSectionEdits(tag, edits, out var err, out detail) < 0)
         {
@@ -295,17 +283,6 @@ public partial class MainForm
         ApplyNinferRecord(tag);       // 重读这一段：界面、生效值基线与脏判定都和文件对齐
         return SegWrite.Wrote;
     }
-
-    /// <summary>这一段的后端归属：段里写的 backend 说了算（界面上切的是"当前在用哪侧"，
-    /// 而选中那一段属于哪侧是家底事实 —— 两边不一致时按段走，扫描那侧也会把它滤掉）。</summary>
-    internal string NinferBackendOf(Settings s, string tag)
-    {
-        var sec = ReadNinferSections().FirstOrDefault(x => string.Equals(x.Name, tag, StringComparison.OrdinalIgnoreCase));
-        return SecBackend(sec) ?? s.NinferBackend;
-    }
-
-    internal static string SecBackend(NinferIni.Section? sec) =>
-        sec is not null && (sec.Backend == NinferIni.BackendWin || sec.Backend == NinferIni.BackendWsl) ? sec.Backend : null!;
 
     /// <summary>写段唯一出口：只写 `args` 这一个键（白名单外一律拒绝），备份挂在动笔前钩子上 ——
     /// 于是「旗标本来就一样」与「备份没做成」两种情况都一个字节碰不到文件。</summary>
@@ -453,11 +430,7 @@ public partial class MainForm
         SetV("kv-dtype", v => s.NinferKvDtype = v);
         SetV("kv-capacity", v => s.NinferPool = v);
         SetV("host-kv-mib", v => s.NinferHostKib = v);
-        SetV("max-concurrency", v => s.NinferConcurrency = v);
         SetV("prefill-chunk", v => s.NinferPrefill = v);
-        SetV("device-state-slots", v => s.NinferSlots = v);
-        SetV("max-pending-requests", v => s.NinferPending = v);
-        SetV("pending-timeout-ms", v => s.NinferPendingSec = v);
         SetV("spec", v => s.NinferSpec = v);
         SetV("draft-tokens", v => s.NinferDraft = v);
         SetV("default-max-tokens", v => s.NinferMaxTokens = v);
@@ -467,8 +440,6 @@ public partial class MainForm
         SetV("presence-penalty", v => s.NinferPresence = v);
         SetV("default-reasoning-effort", v => s.NinferEffort = v);
         s.NinferLmHead = eff.TryGetValue("lm-head-draft", out var lm) && lm == "1";
-        s.NinferVision = eff.TryGetValue("vision", out var vi) && vi == "1";
-        s.NinferPreserve = eff.TryGetValue("preserve-thinking", out var pr) && pr == "1";
         s.NinferModel = (sec.Name ?? "").Trim();
         return eff;
     }
@@ -486,14 +457,6 @@ public partial class MainForm
         var sec = ReadNinferSections().FirstOrDefault(x => string.Equals(x.Name, tag, StringComparison.OrdinalIgnoreCase));
         if (sec is null) { s.NinferModel = tag; return s; }
         ApplyNinferSectionTo(sec, s);
-        // DEC-157（他批的"走段"）：**后端归属也按段自己那一侧**（`backend = win|wsl` 是段的身份键之一）。
-        // 以前这一句没有 → `ActiveNinferBackend(s)` 兜到界面上那枚方块 → 请求要的是另一侧那件时当场被拒
-        //（"这一段不属于当前后端"+ 模态弹窗，他 2026-10-12 实跑抓的），而网关 `/v1/models` 本来就两侧全列、
-        // 占用估算与显存账也早就按段取数了（DEC-156）= 同一件事两套判据。
-        // 那一侧被人在设置页关掉时 `ActiveNinferBackend` 会兜回还开着的那一侧，由 StartNinferServer 里那道
-        // 「段与生效后端不一致」当场说清（不是静默换一条链起）。
-        var own = SecBackend(sec);
-        if (own.Length > 0) s.NinferBackend = own;
         return s;
     }
 
@@ -503,12 +466,10 @@ public partial class MainForm
         if (tag.Length == 0) return false;
         var sec = ReadNinferSections().FirstOrDefault(x => string.Equals(x.Name, tag, StringComparison.OrdinalIgnoreCase));
         if (sec is null) return false;
-        var backend = SecBackend(sec) ?? _config.Current.NinferBackend;
         var s = CollectSettings();
         var eff = ApplyNinferSectionTo(sec, s);     // DEC-135：那 20 格的回填算式只有一个家（唤醒那一条也用它）
         _ninferEffective = eff;
         _ninferLoadedTag = tag;
-        _ninferSectionBackend = backend;
         _ninferSectionArgs = sec.Args;
         _ninferSectionFile = sec.File;        // 「模型名称」那格的 tooltip（argv 身份块删掉之后件路径住在这里）
         _config.Current = s;              // 界面载体同步回内存（CollectSettings / ParamSignature 读这份；少一格就会切页盖回去，DEC-064 的教训）
@@ -521,7 +482,6 @@ public partial class MainForm
     // 不能用界面上的值反推模板 —— 否则没点保存的手改会一路沉淀进段里（DEC-079 那套"打开看看不许污染文件"的口径）。
     Dictionary<string, string> _ninferEffective = new(StringComparer.OrdinalIgnoreCase);
     string _ninferLoadedTag = "";
-    string _ninferSectionBackend = NinferIni.BackendWin;
     string _ninferSectionArgs = "";
 
     // ---------------- 恢复（设置页 Ninfer 节那一枚「恢复…」；整套复用 llama 侧那三步） ----------------

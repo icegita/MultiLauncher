@@ -405,9 +405,9 @@ internal sealed partial class SettingsForm : Form
         _lblVerLocal = AboutRow(page, "版本", $"源码 {vSrc0} · 引擎 {vEng0}",
             openText: "更新…", onOpen: () => _main.OpenUpdateWindow("strata", this));
         // DEC-232：引擎以前只能跟着源码一起升 —— 源码已是最新、引擎却落后/丢了/上次同步没成功时，界面上没处点。
-        // 这一行 = 官方 `setup.py --update`（UPDATE.bat 那一头：只动引擎与依赖，**不动源码**、不起模型）。
+        // 这一行 = DEC-246 起走官方签名 feed `strata.py update`（只动在用引擎组件，**不动源码**、不起模型；Control 落后先升它）。
         // 与升级链里那枚「同时更新引擎」是两个入口、同一条路（那一枚管"升级源码时顺带"，这一枚管"只升引擎"）。
-        ButtonRow(page, "引擎更新", "只更新引擎与依赖，不动源码。与官方 UPDATE.bat 同一条路。",
+        ButtonRow(page, "引擎更新", "只更新在用引擎（官方签名源），不动源码。",
             "更新…", () => _main.UpdateEngineOnly(this));
         _btnRollback = ButtonRow(page, "回退到备份", "源码 + 引擎的整份快照，每次升级前自动存一份。",
             "回退…", () => _main.Rollback());

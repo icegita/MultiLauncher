@@ -724,7 +724,7 @@ internal static partial class SelfTest
                 var redactHits = CodeHits("LogL(Redact" + "ApiKey") + CodeHits("LogN(Redact" + "ApiKey");
                 var authHits = CodeHits("ApiAuthHeaderValue(Api" + "KeyValue())");
                 Check("DEC-165② 三处 `$ 命令行` 都过了脱敏（1 + 2）、探活那一处真带头（1）—— 漏一处就是密钥落日志 / 设了 key 就探不通",
-                    redactHits is 3 or -2 && authHits is 1 or -1,
+                    redactHits is 2 or -2 && authHits is 1 or -1,
                     $"脱敏 {redactHits} / 带头 {authHits}");
                 // DEC-146（甲档）：左栏那一格改口「运行信息」。两个 needle 都**拆开拼**（BUG-066① 那条先例：
                 // 整串写在本文件里会被自己扫到 = 必假红）。判的是"界面上那一枚的字面"与"旧字面已退出源码"。
@@ -740,8 +740,7 @@ internal static partial class SelfTest
                 uiForm.SwitchModuleForTest(page0);
 
                 // 托盘菜单改版（DEC-041，用户挑定：变体 A 组头带状态 + 深色）：结构、置灰、组头不带端口
-                // DEC-107：Ninfer 那一组多一枚（一后端一窗 → 「检查更新 · WIN」「检查更新 · WSL」），
-                // 期望行集从 UpdateSidesFor 现算 —— 别再写死每模块 4 行。
+                // 2026-12-16 起三模块托盘都是一枚「检查更新」，Ninfer 不再拆两枚（WSL 后端已移除）。
                 var tray = uiForm.TrayMenuRowsForTest();
                 W("tray: " + string.Join(" | ", tray));
                 List<string> TrayWanted(IEnumerable<LauncherModule> mods)
@@ -752,10 +751,7 @@ internal static partial class SelfTest
                     {
                         e.Add(m.DisplayName + " · * 组头占位");   // 组头文案带实时状态，只断"以显示名开头 + 是组头"
                         e.Add("启动服务/可点"); e.Add("停止服务/置灰");
-                        foreach (var side in MainForm.UpdateSidesFor(m.Key))
-                            e.Add(m.Key == MainForm.NinferKey
-                                ? "检查更新 · " + (side == "wsl" ? "WSL" : "WIN") + "/可点"
-                                : "检查更新/可点");
+                        e.Add("检查更新/可点");
                     }
                     e.Add("──"); e.Add("退出/可点");
                     return e;

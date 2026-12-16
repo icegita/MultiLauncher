@@ -42,8 +42,8 @@ internal static partial class NinferIni
     internal sealed class Section
     {
         public string Name = "";       // 段名 = 对外 model-id（客户端填的那个名）
-        public string Backend = "";    // win / wsl
-        public string File = "";       // 件的路径（win = Windows 路径，wsl = VM 内路径）
+        public string Backend = "";    // 家底里的归属键（历史上 win / wsl；2026-12-16 起壳只读不按它分支）
+        public string File = "";       // 件的路径（WIN = 引擎目录下的 .ninfer）
         public string Args = "";       // 那一把 argv —— **内部中间表示**（新形状下由 Keys 折出来，旧形状下就是 args 键的值）
         /// <summary>段里全部键，**按文件里的行序**（表外键透传的次序、以及"旗标在命令行里的先后"照的就是它）。
         /// 手工构造的段（纯函数用例）可以不给它，只喂 <see cref="Args"/> 也照旧能用。</summary>

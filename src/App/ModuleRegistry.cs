@@ -4,7 +4,7 @@ namespace MultiLauncher;
 // 启用位存在 Settings（EnableStrata / EnableLlama）；关闭 = **全隐身**——不扫描其模型、不探活、
 // 不起进程，模型下拉 / 网关列表 / 设置节（以及 B 段界面重构后的主区页与状态灯）全部剔除。
 // 能力清单（模式能力 / 主目录 / 内部端口 / 日志类型键 / 台账）在后续施工段用到时从这里取；
-// ninfer 那一行已在 DEC-096 补上（形状 = 三个可开关的模块 + Ninfer 内部再分 WSL / WIN 两个后端）。
+// ninfer 那一行已在 DEC-096 补上（形状 = 三个可开关的模块；2026-12-16 起 Ninfer 单后端 WIN）。
 internal sealed record LauncherModule(
     string Key,                            // 内部标识（日志类型键、台账键；与 ModelEntry.Backend 同值）
     string DisplayName,                    // 界面显示名
@@ -26,13 +26,12 @@ internal static class ModuleRegistry
         Enabled: s => s.EnableLlama, SetEnabled: (s, v) => s.EnableLlama = v);
 
     // 第三个模块 = Ninfer（DEC-096）。显示名 **Ninfer**（i 不大写，用户 2026-10-05 定名）；
-    // `ninfer`/`infer` 降成后端标签，界面上叫 WSL / WIN（"本机"这个叫法被他否了两次）。
-    // 它这一层只有**模块开关**这一枚；两个后端各自的启用位在 Settings.NinferWinOn / NinferWslOn，
-    // 长在设置页 Ninfer 节里（DEC-087 第④条），关掉哪侧那一侧就全隐身 —— 不参与这里这行的 Enabled。
+    // `ninfer`/`infer` 降成引擎标签；2026-12-16 起 WSL 后端移除，Ninfer 只有 WIN 一条链。
+    // 它这一层只有**模块开关**这一枚（Settings.EnableNinfer），没有后端开关。
     internal static readonly LauncherModule Ninfer = new(
         Key: "ninfer", DisplayName: "Ninfer",
         // DEC-110②：「按 model-id 的三件套、按需唤醒」两处按用户点名删掉（那一层的信息在 Ninfer 节与 docs/.ai/参考-界面与参数对照.md 里）。
-        Description: "Ninfer 引擎模块：两条后端（WSL / WIN）。",
+        Description: "Ninfer 引擎模块：单后端（WIN），2026-12-16 起 WSL 后端已移除。",
         Enabled: s => s.EnableNinfer, SetEnabled: (s, v) => s.EnableNinfer = v);
 
     internal static readonly LauncherModule[] All = { Strata, Llama, Ninfer };

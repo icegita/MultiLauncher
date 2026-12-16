@@ -46,7 +46,7 @@ public partial class MainForm
             else if (!_routeModeLlama) list.Add(new GpuHolder(LlamaKey, "llama.cpp 的单体服务"));
         }
         if (NinferRunning)
-            list.Add(new GpuHolder(NinferKey, "Ninfer 的引擎（" + NinferFaceLabel(_ninferRunningBackend) + " · " + _ninferRunningTag + "）"));
+            list.Add(new GpuHolder(NinferKey, "Ninfer 的引擎（" + _ninferRunningTag + "）"));
         return list;
     }
 

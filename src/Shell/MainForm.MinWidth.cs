@@ -150,8 +150,6 @@ public partial class MainForm
     internal string NinferSpecBoxForTest => _txtNinferSpec.Text;
     internal void SetNinferDraftWinBoxForTest(string v) => _txtNinferDraft.Text = v;
     internal string NinferDraftWinBoxForTest => _txtNinferDraft.Text;
-    internal void SetNinferDraftWslBoxForTest(string v) => _txtNinferDraftWsl.Text = v;
-    internal string NinferDraftWslBoxForTest => _txtNinferDraftWsl.Text;
     /// <summary>卡2 右侧两枚按钮位（打开网页 / 高级）的 Bounds —— DEC-107 判"打开网页位留空占位"：
     /// 藏起来的那枚停在 -2000（别读 Visible，无头时它是含祖先的有效可见性、一律 false）。</summary>
     internal (Rectangle web, Rectangle adv) Card2SideSlotsForTest() => (_btnOpenWeb.Bounds, _btnAdv.Bounds);
@@ -225,8 +223,8 @@ public partial class MainForm
     internal string ActiveModuleForTest => _activeModule;
     /// <summary>DEC-160：左栏那枚「启动 / 停止」此刻写的是什么（外部服务那一档喂进去后要看得见落点）。</summary>
     internal string StartStopTextForTest => _btnStartStop.Text;
-    /// <summary>DEC-097 自检用：当前出面的 Ninfer 后端（高级区该出面几枚开关由它决定，别在用例里写死数字）。</summary>
-    internal string NinferBackendForTest => ActiveNinferBackend(_config.Current);
+    /// <summary>当前 Ninfer 后端恒为 WIN（2026-12-16 起单后端）。</summary>
+    internal string NinferBackendForTest => ActiveBackend;
     // 自检用：直接换激活模块并刷视图（DEC-092 起与真路径一样：不落盘、不收口，脏状态照旧）
     internal void SwitchModuleForTest(string key)
     {
@@ -323,35 +321,9 @@ public partial class MainForm
         _lightRows.Select(r => (r.Key, r.Desc.Text, r.Dot.Ink)).ToList();
     internal string ModeLabelForTest => _btnMode.ActiveText;
     internal bool ModeBarShownForTest => _btnMode.Visible;
-    internal string BackendFaceForTest => _backendToggle.ActiveText;
-    internal bool BackendSoloForTest => _backendToggle.Solo;
-    /// <summary>DEC-222 补：把 Ninfer 两侧的启用位直接钉成确定态（只改内存、不写盘）。
-    /// 为什么要它：方块「两枚面 / 只剩一枚」由这两个开关决定，于是**用户 ini 里 WSL 那一侧开着还是关着**会决定
-    /// DEC-103 / DEC-098③ 那两条用例走不走得到「真换过两次后端」这个形状 —— 出厂默认 `NinferWslOn=false`，
-    /// 方块是 Solo、`NextNinferBackend` 返回空串 = 换后端是空操作，那两条判据的前提就不成立（BUG-052 同族：
-    /// 用户机器上恰好是什么配置不该决定用例红绿）。口径同 DEC-126 那条「走真路径先喂样本」。</summary>
-    /// <summary>DEC-222 补：当前两侧启用位的读口（用例要先备份、测完还原）。</summary>
-    internal bool NinferBackendOnForTest(string backend) => NinferBackendOn(_config.Current, backend);
-    internal void SetNinferBackendsForTest(bool winOn, bool wslOn)
-    {
-        if (!winOn && !wslOn) return;                      // 至少留一侧（保存校验也是这条）；调用方给错就不动
-        _config.Current.NinferWinOn = winOn;
-        _config.Current.NinferWslOn = wslOn;
-        RefreshNinferBackendUi();
-    }
     /// <summary>DEC-090 的两条数：露图像素 + 侧栏那一列的总高（改前改后比它，才证得了"净增 0"）。</summary>
     internal (int Peek, int FaceH, int ControlH) ModeToggleGeometryForTest
         => (_btnMode.GeometryForTest().Peek, _btnMode.GeometryForTest().FaceHeight, _btnMode.Height);
-    /// <summary>DEC-096：卡1 左侧那枚后端方块的实测尺寸（整枚宽/高、面的宽/高、露边）。
-    /// DEC-088 拍的"78×62 逻辑 + 面 46×30 + 露边 8 物理"必须能量出来，不能靠看图。</summary>
-    internal (int Width, int Height, int FaceW, int FaceH, int Peek) BackendToggleGeometryForTest
-    {
-        get
-        {
-            var g = _backendToggle.GeometryForTest();
-            return (_backendToggle.Width, _backendToggle.Height, g.FaceWidth, g.FaceHeight, g.Peek);
-        }
-    }
     internal string ApiLabelForTest => _txtApi.Text;
     internal string RouterIniForTest => RouterIniPath();      // DEC-079：路径固定 = exe 同目录，不再来自 [Current]
     // B 段阶段③：日志分流（类型入参 / 读界面日志框 / 清屏按页）

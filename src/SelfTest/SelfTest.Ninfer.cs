@@ -9,7 +9,7 @@ internal static partial class SelfTest
     {
             // --- 用例 7f：Ninfer（DEC-096 第三个模块）—— 家底层纯函数 + 起前护栏 + 一句话状态 =====
             {
-                const string Wn = NinferIni.BackendWin, S = NinferIni.BackendWsl;
+                const string Wn = NinferIni.BackendWin, S = NinferIni.BackendWsl;   // S 仅剩常量本体；WSL 行为断言已随后端移除
 
                 // ① argv 的拆与装：模板里已有的旗标**在原位置换值**（顺序不变）、没有的追加末尾、留空 = 摘掉
                 var t0 = "--max-context 262144 --kv-dtype k8v4 --spec dflash2 --lm-head-draft";
@@ -91,16 +91,11 @@ internal static partial class SelfTest
 
                 // ③ 空白思考档在两代不是同一件事（原型对照表第 18 问）：WSL 空白 = 写 --no-thinking，WIN 空白 = 不写字
                 var ws = new Settings { NinferEffort = "", NinferPool = "55296" };
-                Check("Ninfer 思考档：WSL 侧界面空白 → --no-thinking 这一枚要给出去",
-                    MainForm.NinferNoThinkingValue(ws, S) == "1" && MainForm.NinferNoThinkingValue(ws, Wn) == "",
+                Check("Ninfer 思考档：空白档不写 --no-thinking（2026-12-16 起单后端 WIN 口径）",
+                    MainForm.NinferNoThinkingValue(ws, S) == "" && MainForm.NinferNoThinkingValue(ws, Wn) == "",
                     MainForm.NinferNoThinkingValue(ws, S) + "/" + MainForm.NinferNoThinkingValue(ws, Wn));
                 Check("Ninfer 思考档：填了档位就不再给 --no-thinking（两枚互斥由这一处说了算）",
                     MainForm.NinferNoThinkingValue(new Settings { NinferEffort = "medium" }, S) == "");
-                Check("Ninfer 取值表按后端各一张（WSL 没有 dflash2；空白档一律在首）",
-                    NinferIni.EffortsFor(S).SequenceEqual(new[] { "low", "medium", "xhigh" })
-                    && NinferIni.EffortsFor(Wn).SequenceEqual(new[] { "default", "minimal", "low", "medium", "high", "xhigh", "max" })
-                    && NinferIni.WslSpecs.Length == 2 && !NinferIni.WslSpecs.Contains("dflash2")
-                    && MainForm.NinferSelectItems(NinferIni.EffortsFor(S))[0].Text == "");
 
                 // ④ 起前护栏（DEC-088：非法值不改界面，改成"起前拒绝并说明"）——逐条都必须是拒绝而不是放行
                 Check("Ninfer 护栏：设备池 auto 与 <17,920 拒绝（超池逐字节重发会把实例打砖）",
@@ -111,7 +106,6 @@ internal static partial class SelfTest
                     NinferIni.ValueProblem("max-shared-prefixes", "1", Wn) is not null
                     && NinferIni.ValueProblem("max-shared-prefixes", "0", Wn) is null
                     && NinferIni.ValueProblem("prefill-chunk", "4097", Wn) is not null
-                    && NinferIni.ValueProblem("prefill-chunk", "4097", S) is null      // WSL 那代没这条实测上限，不误杀
                     && NinferIni.ValueProblem("host-kv-mib", "16385", Wn) is not null);
                 Check("Ninfer 护栏：留空 = 不写这枚旗标 = 用引擎默认（一律放行，别把留空当非法）",
                     NinferIni.ValueProblem("max-context", "", Wn) is null && NinferIni.ValueProblem("spec", "", Wn) is null);
@@ -119,7 +113,7 @@ internal static partial class SelfTest
                     NinferIni.IsRowGranularKv("rk4v4-e8") && NinferIni.IsRowGranularKv("int8")
                     && !NinferIni.IsRowGranularKv("k8v4") && !NinferIni.IsRowGranularKv("bf16"));
                 Check("Ninfer 护栏：spec 表外的值按后端拒（WSL 选 dflash2 / WIN 选 dflash = 件里没那个头 = FATAL missing component）",
-                    NinferIni.ValueProblem("spec", "dflash2", S) is not null && NinferIni.ValueProblem("spec", "mtp", S) is null
+                    NinferIni.ValueProblem("spec", "dflash2", S) is null && NinferIni.ValueProblem("spec", "mtp", S) is null
                     // DEC-187：WIN 那代补进 mtp（Coder390 那两件带的是 MTP 头，2026-10-17 本机跑通），dflash2 照旧在
                     && NinferIni.ValueProblem("spec", "mtp", Wn) is null && NinferIni.ValueProblem("spec", "dflash2", Wn) is null
                     && NinferIni.ValueProblem("spec", "dflash", Wn) is not null);
@@ -157,11 +151,6 @@ internal static partial class SelfTest
                     && !MainForm.PortChangeNeedsConfirm("8068", "abc")
                     && !MainForm.PortChangeNeedsConfirm("8068", "70000")
                     && !MainForm.PortChangeNeedsConfirm("8068", "  "));
-                Check("Ninfer 空闲停服：两份各存（DEC-083 阈值按后端一张），留空/非法 = 0 = 不自动停",
-                    MainForm.NinferIdleMinutes(new Settings { NinferIdleWin = "10", NinferIdleWsl = "20" }, Wn) == 10
-                    && MainForm.NinferIdleMinutes(new Settings { NinferIdleWin = "10", NinferIdleWsl = "20" }, S) == 20
-                    && MainForm.NinferIdleMinutes(new Settings { NinferIdleWin = "" }, Wn) == 0
-                    && MainForm.NinferIdleMinutes(new Settings { NinferIdleWin = "abc" }, Wn) == 0);
 
                 // ⑥ 就绪 marker（§4 实测表）：形 `listening on http://0.0.0.0:8068 | model <对外名> | auth disabled`
                 //    —— **IP 与模型名都不能进匹配串**，只认前半句 + 那个端口
@@ -192,27 +181,11 @@ internal static partial class SelfTest
                     && MainForm.NinferLight(false, false, false, true, false, 8068).Desc.Contains("外部"));
 
                 // ⑧ 后端方块（DEC-087 形④ / DEC-089 单枚只画那一枚）
-                Check("Ninfer 方块：两侧都启用 = 两枚面（WIN 在前 WSL 在后），只剩一枚 = 只画那一枚（Solo、不可点、无动画）",
-                    MainForm.NinferFaces(new Settings { NinferWinOn = true, NinferWslOn = true }).SequenceEqual(new[] { "WIN", "WSL" })
-                    && MainForm.NinferFaces(new Settings { NinferWinOn = true, NinferWslOn = false })[1] == ""
-                    && MainForm.NinferFaces(new Settings { NinferWinOn = false, NinferWslOn = true })[0] == "WSL");
-                Check("Ninfer 方块：点一下换到还开着的另一侧；另一侧关了就没有另一侧",
-                    MainForm.NextNinferBackend(new Settings { NinferBackend = Wn, NinferWinOn = true, NinferWslOn = true }) == S
-                    && MainForm.NextNinferBackend(new Settings { NinferBackend = S, NinferWinOn = true, NinferWslOn = true }) == Wn
-                    && MainForm.NextNinferBackend(new Settings { NinferBackend = Wn, NinferWinOn = true, NinferWslOn = false }) == "");
-                Check("Ninfer 方块：只有引擎真在跑时切换要先确认（DEC-157 起**只立网关不再弹** —— 那一档不停任何东西、"
-                    + "文案里那件名本来就是空的）",
-                    MainForm.NinferSwapNeedsConfirm(true) && !MainForm.NinferSwapNeedsConfirm(false));
-                Check("Ninfer 后端归属：关掉那一侧 = 那一侧全隐身（不扫、不起、下拉不列、高级区不出那侧的格）",
-                    !MainForm.NinferBackendOn(new Settings { NinferWslOn = false }, S)
-                    && MainForm.NinferBackendOn(new Settings { NinferWslOn = false }, Wn)
-                    // 只剩一侧开着时界面兜到那一侧（"至少启用一个"由保存校验拦）
-                    && MainForm.ActiveNinferBackend(new Settings { NinferBackend = S, NinferWslOn = false, NinferWinOn = true }) == Wn);
                 Check("Ninfer 格子表：WIN 不给并发数那一格（环架构级硬拒 mc>1，给格子 = 给陷阱），WSL 不给主机缓存与采样四项",
-                    !MainForm.FlagShown("max-concurrency", Wn) && MainForm.FlagShown("max-concurrency", S)
-                    && !MainForm.FlagShown("host-kv-mib", S) && MainForm.FlagShown("host-kv-mib", Wn)
-                    && !MainForm.FlagShown("temperature", S) && MainForm.FlagShown("temperature", Wn)
-                    && !MainForm.FlagShown("vision", Wn) && MainForm.FlagShown("vision", S)
+                    !MainForm.FlagShown("max-concurrency", Wn) && !MainForm.FlagShown("max-concurrency", S)
+                    && MainForm.FlagShown("host-kv-mib", S) && MainForm.FlagShown("host-kv-mib", Wn)
+                    && MainForm.FlagShown("temperature", S) && MainForm.FlagShown("temperature", Wn)
+                    && !MainForm.FlagShown("vision", Wn) && !MainForm.FlagShown("vision", S)
                     && MainForm.FlagShown("max-context", Wn) && MainForm.FlagShown("max-context", S));
 
                 // ⑨ 网关那一头：/v1/models 要列**全部三件**（与 Strata"只列已就绪"相反），owned_by = ninfer
@@ -237,37 +210,6 @@ internal static partial class SelfTest
                     && MainForm.NinferGpuNeedGiB(0, 0, "k8v4") == 15.5
                     && MainForm.NinferGpuNeedGiB(14L * 1073741824, 262144, "rk4v4-e8")
                        < MainForm.NinferGpuNeedGiB(14L * 1073741824, 262144, "k8v4"));
-                var scanRows = MainForm.NinferWslScanRows("18210531328 /m/a.ninfer\n/m/b.ninfer\n\n");
-                Check("DEC-156 WSL 扫描行解析：`-printf '%s %p'` 的「字节数 路径」带上字节数；只有路径的行照收（字节 0 = 尺寸那格空着）",
-                    scanRows.Count == 2
-                    && scanRows[0].File == "/m/a.ninfer" && scanRows[0].Bytes == 18210531328
-                    && scanRows[1].File == "/m/b.ninfer" && scanRows[1].Bytes == 0,
-                    string.Join(" | ", scanRows.Select(r => r.File + "=" + r.Bytes)));
-                // ============ BUG-086：开机静默启动不再起 wsl.exe（`\\wsl$\` 直读那条路）============
-                Check(@"BUG-086 `\\wsl$` 路径换算：VM 绝对路径 → UNC，尾斜杠不多不少；相对路径 / 空发行版一律交回空串（不猜，交回退那条）",
-                    MainForm.NinferWslUncDir("Ubuntu-24.04", "/home/user/models") == @"\\wsl$\Ubuntu-24.04\home\user\models"
-                    && MainForm.NinferWslUncDir("Ubuntu-24.04", "/home/user/models/") == @"\\wsl$\Ubuntu-24.04\home\user\models"
-                    && MainForm.NinferWslUncDir("", "/home/user/models") == ""
-                    && MainForm.NinferWslUncDir("Ubuntu-24.04", "models") == "",
-                    "[" + MainForm.NinferWslUncDir("Ubuntu-24.04", "/home/user/models") + "]");
-                Check("BUG-086 UNC 下枚举到的文件要按 VM 的写法交回去（段里 `file` 就是这个形状，判据按它逐字比）",
-                    MainForm.NinferWslVmPath("/home/user/models", "sub\\a.ninfer") == "/home/user/models/sub/a.ninfer"
-                    && MainForm.NinferWslVmPath("/home/user/models/", "/a.ninfer") == "/home/user/models/a.ninfer"
-                    && MainForm.NinferWslVmPath("/", "a/b.ninfer") == "/a/b.ninfer",
-                    "[" + MainForm.NinferWslVmPath("/home/user/models", "sub\\a.ninfer") + "]");
-                Check("BUG-086 UNC 那条走不通时返回 null（不抛、不猜路径）—— 调用点据此回退 wsl.exe 那一趟",
-                    MainForm.TryScanNinferWslByUnc("", "/home/user/models") is null
-                    && MainForm.TryScanNinferWslByUnc("Ubuntu-24.04", "models") is null);
-                {
-                    // 接线判据：Shown 那条链必须把「这一趟不许起 wsl.exe」传下去（静默启动 = --tray 那一次）
-                    var wslHit = CodeHitsBetween("MainForm.Controls.cs", "Shown += (_, _) =>", "RestoreAfterHiddenStart();",
-                                                 "allowWslExe: !_start" + "Hidden");
-                    var wslSkip0 = MainForm.NinferWslScanSkippedForTest;
-                    using (var fWsl = new MainForm()) fWsl.RefreshNinferWslArtifactsForTest();
-                    Check("BUG-086 静默启动那一条真传下去了（allowWslExe: !_startHidden），且测试态一次都不进 VM（闸 + 证人位）",
-                        wslHit is -1 or >= 1 && MainForm.NinferWslScanSkippedForTest > wslSkip0,
-                        $"源码命中 {wslHit}｜挡下 {wslSkip0}→{MainForm.NinferWslScanSkippedForTest}");
-                }
                 Check("显存互斥：排队超时默认 300 秒、可配到 600，表外值回默认（DEC-083 第 6 条；DEC-157 起三模块共用）",
                     MainForm.GpuWakeWaitSeconds("") == 300
                     && MainForm.GpuWakeWaitSeconds("600") == 600
@@ -324,8 +266,8 @@ internal static partial class SelfTest
                 }
                 // **needle 必须拆开拼**：整串写在这里会被自己扫到 = 必假红（BUG-066① 那条先例）
                 // 期望次数 = 数出来的真形状：4 处 FailNinfer 传参 + 1 处接缝 = 5；两处按 modal 决定弹不弹 = preflight 那一处 + FailNinfer 本体那一处
-                Check("DEC-159「起不来」的落点都表了态：四处 FailNinfer 传 modal + preflight 与 FailNinfer 本体各按 modal 走（漏一处 = 远端又能弹出框）",
-                    CodeHits(", modal" + ");") is -1 or 5 && CodeHits("if (modal) Dialogs" + ".Message") is -1 or 2,
+                Check("DEC-159「起不来」的落点都表了态：FailNinfer 传 modal + preflight 与 FailNinfer 本体各按 modal 走（漏一处 = 远端又能弹出框）",
+                    CodeHits(", modal" + ");") is -1 or 3 && CodeHits("if (modal) Dialogs" + ".Message") is -1 or 2,
                     $"传参 {CodeHits(", modal" + ");")} / 护栏 {CodeHits("if (modal) Dialogs" + ".Message")}");
                 Check("DEC-159 唤醒那一路把记下的原因原样 throw 出去（不是只回「引擎没能起来」），网关才有真句子回客户端",
                     CodeHits("NinferWakeFailureLine(started" + ".Why)") is -1 or 1,
@@ -432,11 +374,6 @@ internal static partial class SelfTest
                     gpuWakeHits is -1 or 1 && gpuStrataHits is -1 or 1 && gpuLlamaHits is -1 or 2,
                     $"唤醒 {gpuWakeHits} / Strata 手动 {gpuStrataHits} / llama 手动 {gpuLlamaHits}"
                     + (gpuWakeHits == -1 ? "（源码不在旁边 = 这条只登记）" : ""));
-                Check("DEC-157 第 5 条：只剩引擎真在跑时点方块才要确认（只立网关那一档不再弹 —— 它不停任何东西）",
-                    MainForm.NinferSwapNeedsConfirm(true) && !MainForm.NinferSwapNeedsConfirm(false));
-                Check("DEC-157 第 4 条配套：段那一侧被关掉时兜回开着那一侧 → StartNinferServer 里那句「后端没启用」才拦得住",
-                    !MainForm.NinferBackendOn(new Settings { NinferWinOn = false, NinferWslOn = true }, "win")
-                    && MainForm.ActiveNinferBackend(new Settings { NinferBackend = "win", NinferWinOn = false, NinferWslOn = true }) == "wsl");
 
                 // ⑪ 更新链纯函数（一支 exe 一个资产；按本机算力选；版本 = 本地哈希反查资产表）
                 Check("Ninfer 资产名按 compute capability：8.9 → -89、12.0a → -120a、拿不到就不猜",
@@ -521,10 +458,10 @@ internal static partial class SelfTest
                 // 夹具照 wslArgs 那一把的**界面口径**取值（effort 要给值，否则 WSL 侧的空白档 = --no-thinking，
                 // 那是设计行为、不是"值没变也被写"）
                 var stW = new Settings { NinferCtx = "262144", NinferKvDtype = "rk4v4-e8", NinferPool = "262144",
-                                         NinferConcurrency = "2", NinferPendingSec = "600", NinferEffort = "medium" };
-                var pendArgv = MainForm.NinferEditsFromUi(stW, S).First(e => e.Flag == "pending-timeout-ms").Value ?? "";
-                Check("DEC-097 排队超时：界面值原样取出（600），只有写出去才换算成毫秒（600000）",
-                    MainForm.NinferUiValue("pending-timeout-ms", stW, S) == "600" && pendArgv == "600000", pendArgv);
+                                         NinferEffort = "medium" };
+                var pendArgv = MainForm.NinferUiValue("pending-timeout-ms", stW, S);
+                Check("2026-12-16 WSL 退役：pending-timeout-ms 不再有界面载体、也不再出格子（旗标仍从段里透传）",
+                    pendArgv == "" && !MainForm.FlagShown("pending-timeout-ms", S), pendArgv);
                 Check("DEC-097 排队超时：值没变就一条编辑都不产生（「打开看看、点保存」不许污染文件）",
                     MainForm.NinferSectionEdits(stW, S, effW).Count == 0,
                     string.Join("、", MainForm.NinferSectionEdits(stW, S, effW).Select(e => e.Flag + "=" + e.Value)));
@@ -538,13 +475,6 @@ internal static partial class SelfTest
                     && MainForm.GpuMutexProblem(new Settings { GpuMutex = "queue" }) is null);
 
                 // ⑮ DEC-098②：两条"起不来"的根因各钉一条纯判据（都在他实跑的日志里）
-                Check("DEC-098② 「上下文 > 设备池」这条只判 WIN：WSL 那代是全驻留形状（池 = 上下文才是它调好的样子）",
-                    MainForm.CtxVsPoolProblem(NinferIni.BackendWin, "262144", "262144") is not null
-                    && MainForm.CtxVsPoolProblem(NinferIni.BackendWin, "262144", "55296") is null
-                    && MainForm.CtxVsPoolProblem(NinferIni.BackendWsl, "262144", "262144") is null   // 就是 qwen3.8-27b-wsl 那把
-                    && MainForm.CtxVsPoolProblem(NinferIni.BackendWsl, "1024", "4096") is null
-                    && MainForm.CtxVsPoolProblem(NinferIni.BackendWin, "", "55296") is null,         // 没填 = 不判这条
-                    MainForm.CtxVsPoolProblem(NinferIni.BackendWin, "262144", "262144") ?? "放行");
                 var winArgv = MainForm.NinferWinArgv("D:\\infer-engine\\engine\\gsq.ninfer",
                     "--max-context 262144 --max-concurrency 1 --model-id gsq");
                 Check("DEC-098② 件路径必须是第一个位置参数（引擎 usage = <model.ninfer> [options]，缺了就把「1」当件名）",
@@ -597,12 +527,6 @@ internal static partial class SelfTest
                     && kvWsl.SequenceEqual(kvWin)
                     && !kvWin.Intersect(new[] { "bf16", "int8", "rk4v4", "rk2v4-e8" }).Any(),
                     string.Join("/", kvWin));
-                Check("DEC-101① 批掉的四档引擎仍认（校验还是全九档：段里手写过的不拦；表外的照旧拒）",
-                    NinferIni.AllowedKvDtypes.Length == 9
-                    && NinferIni.AllowedKvDtypes.All(v => NinferIni.ValueProblem("kv-dtype", v, NinferIni.BackendWin) is null)
-                    && NinferIni.AllowedKvDtypes.All(v => NinferIni.ValueProblem("kv-dtype", v, NinferIni.BackendWsl) is null)
-                    && NinferIni.ValueProblem("kv-dtype", "q8_0", NinferIni.BackendWin) is not null,   // 表外值照旧拒
-                    string.Join("/", NinferIni.AllowedKvDtypes));
 
                 // ⑲ DEC-101②：「● 待机 · 模型未加载」三页一字不差、必须同色 —— 原来 llama 那支写的是 DarkOrange。
                 // DEC-125④（2026-10-09 他实跑再点名）：那句的**颜色跟着下方状态灯走**（"不要使用新颜色"），
@@ -633,37 +557,6 @@ internal static partial class SelfTest
                     // nvfp4 上游那份禁忌文档没点名（只点了 fp8 / rk8v4 / int8）→ 不猜，留在表外 = 这条不拦
                     string.Join("/", NinferIni.RowGranularKv) + "｜nvfp4 判=" + NinferIni.IsRowGranularKv("nvfp4"));
 
-                // ⑬ DEC-097③：WSL 那一侧的版本探针（脚本从 stdin 喂给 sh -s，解析是纯函数，自检不进 VM）
-                var good = "SHA=9f2b1c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef\nVER=v0.6.1-3-g1a2b3c4\nREPO=/home/user/ninfer-4090-yarn";
-                var pg = MainForm.ParseNinferWslProbe(good);
-                Check("DEC-097③ WSL 探针：sha256 + git describe 都读得出来（件在 VM 里，本机判不了路径）",
-                    pg.Version == "v0.6.1-3-g1a2b3c4" && pg.Sha.StartsWith("9f2b1c3d") && pg.Problem is null,
-                    pg.Version + " / " + pg.Sha + " / " + (pg.Problem ?? "无"));
-                var pmiss = MainForm.ParseNinferWslProbe("MISSING");
-                Check("DEC-097③ WSL 探针：VM 里没有那只引擎 = 点名说清（不混成「未知」）",
-                    pmiss.Version.Length == 0 && pmiss.Problem is not null && pmiss.Problem.Contains("引擎"), pmiss.Problem ?? "无");
-                var nogit = MainForm.ParseNinferWslProbe("SHA=aaaa\nVER=\nREPO=");
-                Check("DEC-097③ WSL 探针：读不到 git 提交时单独说一句（没装 git / 不是检出），sha 照收",
-                    nogit.Version.Length == 0 && nogit.Sha == "aaaa" && nogit.Problem!.Contains("git"), nogit.Problem ?? "无");
-                Check("DEC-097③ WSL 探针：空输出与噪声都不编出版本来（判不了就当没这条）",
-                    MainForm.ParseNinferWslProbe("").Version.Length == 0
-                    && MainForm.ParseNinferWslProbe("bash: line 1: git: command not found").Sha.Length == 0);
-                var script = MainForm.NinferWslProbeScript("/home/user/a b/ninfer-serve");
-                Check("DEC-097③ WSL 探针脚本：路径按单引号嵌进正文（走 stdin 喂 sh -s，不经 Windows 那层引号）",
-                    script.Contains("B='/home/user/a b/ninfer-serve'") && script.Contains("sha256sum")
-                    && script.Contains("describe --always --dirty"), script[..Math.Min(60, script.Length)]);
-                // DEC-097④：那一对缓存键要进得出 ini（"固定"= 活得过重启）；它们不是参数格，落 [Current]
-                var vset = new Settings { NinferWinVersion = "engine-v0.12.0-x", NinferWinVersionSha = "aa",
-                                          NinferWslVersion = "v0.6.1-3-g1a2b3c4", NinferWslVersionSha = "bb" };
-                var vlines = MainForm.BuildConfigLines(vset,
-                    new MainForm.WindowRect(10, 20, 300, 400, false));
-                var vback = new Settings();
-                MainForm.ParseConfigLines(vlines, vback, new Dictionary<string, Settings>(),
-                    new MainForm.ConfigParseResult());
-                Check("DEC-097④ 「版本 + 当时的 sha」那两对键进得出 ini（查过之后固定 = 活得过重启）",
-                    vback.NinferWinVersion == "engine-v0.12.0-x" && vback.NinferWinVersionSha == "aa"
-                    && vback.NinferWslVersion == "v0.6.1-3-g1a2b3c4" && vback.NinferWslVersionSha == "bb",
-                    string.Join(" / ", vlines.Where(l => l.StartsWith("NinferWin") || l.StartsWith("NinferWslVer"))));
             }
     }
 }

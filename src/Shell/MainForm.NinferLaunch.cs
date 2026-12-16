@@ -59,9 +59,9 @@ public partial class MainForm
     internal bool NinferRunningOrExternal => NinferRunning || _ninferExternal;
 
     /// <summary>两份空闲阈值按后端各存（DEC-083：阈值各一张），留空/非法 = 0 = 不自动停。</summary>
-    internal static int NinferIdleMinutes(Settings s, string backend)
+    internal static int NinferIdleMinutes(Settings s, string backend = NinferIni.BackendWin)
     {
-        var text = backend == NinferIni.BackendWsl ? s.NinferIdleWsl : s.NinferIdleWin;
+        var text = s.NinferIdleWin;
         return int.TryParse((text ?? "").Trim(), out var m) && m > 0 ? m : 0;
     }
 
@@ -165,32 +165,21 @@ public partial class MainForm
             return "模板里有这条环禁用的旗标：" + string.Join(" / ", banned) +
                    "\n\n上游文档点名这些一加就出问题（--disk-cache 这一代根本不存在；--disk-kv-* 会预分配整块文件）。把段里那几枚删掉再起。";
         // ① --max-shared-prefixes 0 必须在**命令行**上（缺了 = 超池逐字节重发会把实例打砖、此后全 503）；壳不自作主张追加
-        if (backend == NinferIni.BackendWin &&
-            !string.Equals(NinferIni.FlagValue(final, "max-shared-prefixes"), "0", StringComparison.Ordinal))
+        if (!string.Equals(NinferIni.FlagValue(final, "max-shared-prefixes"), "0", StringComparison.Ordinal))
             return "这一把命令行里没有 `--max-shared-prefixes 0`（或不是 0）。\n\n" +
                    "这条环缺了它会超池逐字节重发、把实例打砖（此后全部 503），所以壳不替你追加 —— " +
                    "请在段里补上这一枚（DEC-107 起界面上不再有这一格）。";
-        // ①b WIN 那代其余三条数值上限（照**命令行**判：界面上的格子与段里透传的值都要算）
-        if (backend == NinferIni.BackendWin)
+        // ①b 其余三条数值上限（照**命令行**判：界面上的格子与段里透传的值都要算）
         {
             var cap = NinferIni.ArgvProblemWin(final);
             if (cap is not null) return cap;
         }
         // 段里允许只写叶子名（相对引擎目录）→ 与扫描那侧走同一个解析口，先归一成绝对路径。
         // 不这么做的话 ② 会误报"找不到模型件"，而下面位置参数那条也会把叶子名喂给引擎。
-        if (backend == NinferIni.BackendWin) sec.File = NinferWinArtifactPath(s, sec.File);
-        // ② 件在不在（WIN 本地判；WSL 判 find 的结果，没扫过就先放行、由 find 回来后标未就绪）
-        if (backend == NinferIni.BackendWin && !File.Exists(sec.File))
-            return "找不到模型件：" + sec.File + "\n\n引擎目录对不对？到设置页 Ninfer 节「WIN 后端 → 引擎目录」里核对。";
-        // DEC-136（C-5）：WSL 那一支以前一个字都不判（上面那条只在 WIN 分支），而 find 那趟也没有启动调用点
-        // —— 件不存在要等进程起来几秒后 exit 才看得见，日志里还看不出真因。现在：VM 里扫过且没命中 = 当场拒；
-        // 没扫过 = 放行并说一句（口径同 DEC-067「判不了就当没这条校验」，宁可少拦也不误拦）。
-        if (backend == NinferIni.BackendWsl)
-        {
-            if (_ninferWslScanned && !_ninferWslFiles.Any(x => string.Equals(x.File, sec.File, StringComparison.Ordinal)))
-                return "VM 里没找到这个件：" + sec.File + "\n\n设置页 Ninfer 节「WSL 后端 → 模型目录」那条路径对不对？（这份清单是启动时在本机 find 出来的）";
-            if (!_ninferWslScanned) LogN("这一件的「VM 里在不在」没判（WSL 那侧还没扫过；启动后台那趟扫完就能判）");
-        }
+        sec.File = NinferWinArtifactPath(s, sec.File);
+        // ② 件在不在（本地判）
+        if (!File.Exists(sec.File))
+            return "找不到模型件：" + sec.File + "\n\n引擎目录对不对？到设置页 Ninfer 节「引擎目录」里核对。";
         // ③ 逐格数值校验（非法值 = 拒绝启动并说明，口径 DEC-086：护栏只换时机不换结论）
         foreach (var f in UiFlagsFor(backend))
         {
@@ -198,10 +187,7 @@ public partial class MainForm
             var bad = NinferIni.ValueProblem(f, v, backend);
             if (bad is not null) return "界面上「" + f + "」这一格：" + bad;
         }
-        // ④ 上下文 > 设备池 —— **这条只在 WIN 那一代成立**（DEC-098 实跑抓到的误拒）。
-        // 它的理由是"这条环靠主机池补足，池子比上下文还大 = 摆位没有意义"，而 WSL 那代是**全驻留形状**：
-        // 他调好的 `final-*.bat` / 旧壳档位就是 `--kv-capacity 262144` 配 `--max-context 262144`（池 = 上下文），
-        // 拿 WIN 的环去判它就会把唯一那件 WSL 模型永远拦在启动前（实测：「上下文 262144 必须大于设备池 262144」）。
+        // ④ 上下文 > 设备池（环靠主机池补足，池子比上下文还大 = 摆位没有意义）。
         if (CtxVsPoolProblem(backend, s.NinferCtx, s.NinferPool) is { } poolProblem) return poolProblem;
         // ⑤ swift 件 × 行粒度 KV = 静默答错（起前点名，别等模型开口）
         if (s.NinferModel.Contains("swift", StringComparison.OrdinalIgnoreCase)
@@ -214,9 +200,6 @@ public partial class MainForm
             return "主机池不够：" + math.Text + "\n\n把「主机缓存」加大，或把上下文/设备池改小。";
         if (math.Checked) LogN("$ 起前算数：" + math.Text + " → 够");
         else LogN("$ 起前算数：这一档（" + s.NinferKvDtype + "）包文档没给页数换算，这条不判");
-        // ⑦ WSL 选到 dflash2（件里没那个头 = 引擎 FATAL missing component，几秒就退）
-        if (backend == NinferIni.BackendWsl && s.NinferSpec.Equals("dflash2", StringComparison.OrdinalIgnoreCase))
-            return "WSL 那代引擎没有 dflash2 草稿头（件里缺 → FATAL missing component）。投机方式只能选 mtp / dflash。";
         // ⑧ 显存账（放最后：要拉一次 nvidia-smi）。DEC-097②：没有「不拦」这一档了 ——
         //    人点按钮这一路恒当场拒绝并点名（reject 已经覆盖"我不想排队"，off 只是给自己配一个静默 OOM 开关）。
         var need = NinferNeedGiBFor(sec.Name);
@@ -253,14 +236,14 @@ public partial class MainForm
         var list = new List<(string, string)>
         {
             ("model-id", sec.Name),
-            ("host", backend == NinferIni.BackendWsl ? "0.0.0.0" : (s.Host.Trim() is "" or "0.0.0.0" or "::" ? "0.0.0.0" : s.Host.Trim())),
+            ("host", s.Host.Trim() is "" or "0.0.0.0" or "::" ? "0.0.0.0" : s.Host.Trim()),
             ("port", enginePort.ToString()),
         };
         if (s.ApiKey.Trim() is { Length: > 0 } key) list.Add(("api-key", key));
         return list.ToArray();
     }
 
-    /// <summary>五个 NINFER_KV_* 固定注入（**只 WIN 那条环需要，WSL 那代不注入** —— 实测两代日志不同形）。
+    /// <summary>五个 NINFER_KV_* 固定注入（实测这一代环需要）。
     /// 缺一枚就是静默答错，所以这里给死值，不给界面格、也不进 ini（用户改了段里 args 也绕不过它）。</summary>
     internal static readonly (string Key, string Value)[] NinferRingEnv =
     {

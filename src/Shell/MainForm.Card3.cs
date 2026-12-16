@@ -160,8 +160,7 @@ public partial class MainForm
         foreach (var t in new[]
         {
             _txtPortNinfer, _txtNinferMaxTokens, _txtNinferTemperature, _txtNinferTopP, _txtNinferTopK, _txtNinferPresence,
-            _txtNinferConcurrency, _txtNinferSlots, _txtNinferPending, _txtNinferPendingSec,
-            _txtNinferPoolWsl, _txtNinferDraftWsl, _txtNinferPrefillWsl, _txtNinferSpec, _txtNinferDraft,
+            _txtNinferSpec, _txtNinferDraft,
         })
         {
             t.TextChanged += (_, _) => RefreshSaveButton();
@@ -175,7 +174,7 @@ public partial class MainForm
             s.SelectedIndexChanged += (_, _) => RefreshSaveButton();
             _dirtyWired.Add(s);
         }
-        foreach (var s in new[] { _swNinferLmHead, _swNinferVision, _swNinferPreserve })
+        foreach (var s in new[] { _swNinferLmHead })
         {
             s.CheckedChanged += (_, _) => RefreshSaveButton();
             _dirtyWired.Add(s);
@@ -186,7 +185,6 @@ public partial class MainForm
         // 卡1 左侧那枚后端方块：点一下 = 请求轮换（服务在跑先弹确认，取消就一个字都不动 —— DEC-087 四联动）
         // 它垫哪层色**不在这里设**：DEC-182 起它住在行容器 `_card1Row` 里，底色由 `Card1Row()` 按父层现值给
         //（原来这行写死卡片色，搬层之后就把圆角外垫出一圈方角 —— 自检那条「卡1 每一格垫的色 = 父层现值」抓的就是它）。
-        _backendToggle.SwapRequested += OnNinferBackendSwap;
         // 模型下拉：切换选中 = 载入该模型自己的参数，并把选中记到激活模块名下（B 段：两个模块各记各的）
         _cboModel.SelectedIndexChanged += (_, _) =>
         {

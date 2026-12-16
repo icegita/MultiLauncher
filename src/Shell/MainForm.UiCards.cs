@@ -34,9 +34,6 @@ public partial class MainForm
 
     // 换页时重建卡1 的项列表（端口格 / 思考深度格都随激活模块换）
     Action? Card1Relayout;
-    // 换页时同步卡1 那一行：后端方块在不在场、行容器左边的缝要不要留（DEC-182 甲）
-    Action? Card1RowSync;
-
     // 模型下拉的提示（用户 2026-10-04："废话太多,精简为"）——文案进常量，自检盯着别又长回去
     internal const string ModelDropTip = "只列当前激活模块的模型；服务启停时重新扫描；每项尾部是估算占用";
 
@@ -172,38 +169,12 @@ public partial class MainForm
         return card;
     }
 
-    // ---------------- 卡1 那一行：后端方块（独立一卡）+ 卡1（DEC-182 甲，改判 DEC-089 的嵌套摆位）----------------
-    // 行容器 Dock=Top 占满主区宽；方块 Dock=Left 定宽 S(78)、与卡1 等高；卡1 Dock=Fill 吃剩下的宽；
-    // 中间那条缝走行容器的 Padding.Left = 方块宽 + RowGap —— 卡1 自己的 Layout 一个字都不用改。
-    // 另两页（Strata / llama，BackendBox = null）Padding.Left 归 0、方块藏掉 → 卡1 铺满整行，与改前逐像素相同。
-    // 最小宽探针量的是**这一行**不是卡1（见 MainForm.MinWidth.cs），否则会把让出去的 90 逻辑当成余量少算。
+    // ---------------- 卡1 那一行（2026-12-16：后端方块移除，行容器这一层保留给截图/自检一个稳定的取景框）----------------
     Panel Card1Row(Control card)
     {
         var row = new Panel { Dock = DockStyle.Top, Height = card.Height, BackColor = UiTheme.Window };
-        _backendToggle.Width = UiTheme.S(this, StackedToggle.CardLogicalW);   // 78 逻辑 = 150% 下 117 物理（DEC-089 定的那档）
-        _backendToggle.Height = row.Height;                                    // 与卡1 等高
-        // **Backdrop 跟着父层换色**（experience §4 那条"圆角外露出的是 Backdrop"，这次是反向踩）：
-        // 它原来住在卡1 里，`MainForm.Card3.cs` 给它设的是卡片色；搬进行容器后外面是 Window 色，
-        // 再垫 Card 就会在那圈圆角外露出一层方角浅边（他 2026-10-16 圈图点名的"圆角又有杂色"）。
-        SetBoxBackdrop(_backendToggle, row.BackColor);   // 行容器是什么色，它就垫什么色（判据也照这一条比）
-        // 方块**不参与停靠**：Dock=Left 看着更语义化，但藏起来那一档到底占不占位，实测不可靠 ——
-        // 无头跑时 `Visible` 是"含祖先"的有效可见性（§7 那族坑），诊断实测到"方块已藏、卡1 仍被顶到 Left=78"，
-        // 于是 strata/llama 两页白丢 78 物理的宽。改成：方块自己摆死在 (0,0)，那一列的位**只由行容器的 Padding 留**。
-        _backendToggle.Dock = DockStyle.None;
-        _backendToggle.Location = Point.Empty;
-        card.Dock = DockStyle.Fill;             // 卡1 吃行容器去掉那条列之后的全部宽
+        card.Dock = DockStyle.Fill;
         row.Controls.Add(card);
-        row.Controls.Add(_backendToggle);
-        void Sync()
-        {
-            bool shown = ActiveView.BackendBox is not null;    // 判"该不该在场"认模块表，不读 Visible
-            if (_backendToggle.Visible != shown) _backendToggle.Visible = shown;
-            int left = shown ? _backendToggle.Width + RowGap : 0;
-            if (row.Padding.Left != left) row.Padding = new Padding(left, 0, 0, 0);   // 值没变就别再触发一轮布局
-        }
-        row.Layout += (_, _) => Sync();
-        Card1RowSync = Sync;               // 切页那一拍要喊它（RefreshModuleScopedUi 与 Card1Relayout 同一个位置）
-        Sync();
         return row;
     }
 

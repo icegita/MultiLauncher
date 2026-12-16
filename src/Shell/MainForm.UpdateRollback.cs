@@ -225,27 +225,6 @@ public partial class MainForm
         return false;
     }
 
-    static int RunStreaming(string exe, string[] args, string? cwd, Action<string> onLine)
-    {
-        var psi = new ProcessStartInfo(exe)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (var a in args) psi.ArgumentList.Add(a);
-        if (cwd is not null) psi.WorkingDirectory = cwd;
-        using var p = Process.Start(psi);
-        if (p is null) return -1;
-        p.OutputDataReceived += (_, e) => { if (e.Data is not null) onLine(e.Data); };
-        p.ErrorDataReceived += (_, e) => { if (e.Data is not null) onLine(e.Data); };
-        p.BeginOutputReadLine();
-        p.BeginErrorReadLine();
-        p.WaitForExit();
-        return p.ExitCode;
-    }
-
     internal static int CompareVersion(string a, string b)
     {
         var pa = ParseVersion(a);

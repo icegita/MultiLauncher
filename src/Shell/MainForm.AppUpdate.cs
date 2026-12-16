@@ -410,7 +410,7 @@ public partial class MainForm
         }
         else
         {
-            f = new UpdateForm(this, AppPane, "win");
+            f = new UpdateForm(this, AppPane);
             CenterOverOwner(f, owner);
             _updateForms[AppUpdateKey] = f;
             // 关窗就摘键（DEC-061 那条：条目留着会强引用已销毁的窗）

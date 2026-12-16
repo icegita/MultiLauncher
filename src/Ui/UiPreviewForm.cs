@@ -184,54 +184,7 @@ internal sealed partial class UiPreviewForm : Form
             return;
         }
 
-        // 换后端耗时实测（开发用，DEC-097 排障）：MultiLauncher.exe --uiprobe nswap <输出文件>
-        // 用户实跑"WSL→WIN 卡十几秒、WIN→WSL 正常"，读代码点不出那一步 → 直接把两个方向各走几次，
-        // 把 OnNinferBackendSwap 里那把量尺写出来的行捞进文件（没到 800ms 的步不会出面，所以空着就是"都很快"）。
-        if (args.Length >= 3 && args[1] == "nswap")
-        {
-            using var f = new MainForm();
-            f.ClearStartHiddenForTest();   // DEC-107：探针实例不吃他配置里的「启动时隐藏到托盘」
-            f.CreateControl();
-            f.SwitchModuleForTest("ninfer");
-            var sbn = new System.Text.StringBuilder();
-            // DEC-138（E-6）：这一支以前**开着真家底跑** —— `SwapNinferBackendForTest` 每点一次就走
-            // `SaveConfig(commitParams: false)`，把他 bin 旁边那份真实 MultiLauncher.ini 整份重写六遍
-            //（AGENTS 明写那份存的是他的真实配置、不许删），中途停掉还把他的后端留在反的那一侧。
-            // DEC-103/BUG-049 当年只把**自检**那一支改道到副本，出图台这一支漏了
-            //（全仓 grep `UseTempConfigForTest`：自检 7 处、出图台 0 处）。现在同一条三步：
-            // 拷副本 → 指过去 → 出口指回来，并在报告里留一条"真 ini 跑前跑后逐字节没变"的终检。
-            string ShaOf(string path)
-            {
-                try { return File.Exists(path) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) : "(不在)"; }
-                catch (Exception ex) { return "(读不动:" + ex.GetType().Name + ")"; }
-            }
-            var realIni = MainForm.ConfigPathForTest;
-            var swapIni = MainForm.Scratch("uiprobe-nswap.ini");
-            string iniBefore = ShaOf(realIni);
-            try { if (File.Exists(realIni)) File.Copy(realIni, swapIni, overwrite: true); }
-            catch (Exception ex)
-            {
-                File.WriteAllText(args[2], "副本没拷成，这一支不跑（免得写到他家底）：" + ex.Message);
-                return;
-            }
-            MainForm.UseTempConfigForTest(swapIni);
-            for (int i = 0; i < 6; i++)
-            {
-                var before = f.NinferBackendForTest;      // 这里量的是"后端"，与上面那份 ini 的哈希无关
-                int n0 = f.LogHistoryCountForTest;
-                var t0 = System.Diagnostics.Stopwatch.StartNew();
-                f.SwapNinferBackendForTest();
-                for (int k = 0; k < 20; k++) { Application.DoEvents(); Thread.Sleep(20); }
-                sbn.AppendLine($"第 {i + 1} 次：{before} → {f.NinferBackendForTest}，整趟 {t0.ElapsedMilliseconds}ms，" +
-                               "日志新增：" + string.Join(" ⏎ ", f.LogHistorySinceForTest(n0)));
-            }
-            MainForm.UseTempConfigForTest(realIni);        // 指回真路径：那一份从头到尾没被写过，写的全在副本里
-            sbn.AppendLine("⓪ 终检（DEC-138 E-6）：真实 MultiLauncher.ini 跑前跑后 = " +
-                           (iniBefore == ShaOf(realIni) ? "逐字节没动" : "**动了！** " + iniBefore + " → " + ShaOf(realIni)) +
-                           "；被写六遍的那份副本在 " + swapIni + "（想看它变成什么样就打开它）");
-            File.WriteAllText(args[2], sbn.ToString());
-            return;
-        }
+
 
         // 标题栏配色探针（开发用）：MultiLauncher.exe --uiprobe titlebar
         // 只画「窗体底色 + 一块卡片」，用来看标题栏接不接得上；不建 MainForm，
@@ -301,7 +254,7 @@ internal sealed partial class UiPreviewForm : Form
             Shoot("settings-01-Strata节-版本与更新入口.png");
             sf.ShowTabForTest(2);
             Shoot("settings-02-llama节-版本与更新入口.png");
-            sf.ShowTabForTest(3);       // DEC-096：第三个模块 = Ninfer 节（共用 → WSL → WIN 三组）
+            sf.ShowTabForTest(3);       // DEC-096：第三个模块 = Ninfer 节（共用 → 引擎 → 维护）
             Shoot("settings-03-Ninfer节-两枚后端开关与更新入口.png");
             // DEC-128③⑤：通用页那一块 = **横排**的复选格（两态同框）+ 拖动出来的次序 + **窗高恒定**
             //（作废 DEC-127④ 的"随开关长缩"：那排显隐只改页面内容长度，滚动条自己跟）。

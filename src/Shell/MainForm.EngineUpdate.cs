@@ -13,11 +13,9 @@ namespace MultiLauncher;
 //     取消 = 只覆盖源码，引擎留到下面这条单独升。值落 MultiLauncher.ini 的 `SyncEngineOnUpgrade`。
 //   · 单独入口：设置页 Strata「维护」组的「引擎更新」行（一枚「更新…」）。
 //
-// 走的路子 = 官方 `setup.py --update`（= UPDATE.bat 那一头，不动源码、不起模型）：
-// 引擎按官方 MIN_ENGINE 地板换（低于地板才真下载替换），顺带升 Python 包与各模型配置。
-// **口径上不许把它说成"引擎已升到最新"**：这条路不看远端 tag，装了足够新的引擎时它一个字节都不换
-//（`update_installed_engine` 里的 `ver >= MIN_ENGINE → return`）—— 所以收尾那句必须按
-// 「跑前版本 vs 跑后版本」实报（EngineUpdateResultText），不按 exit code 编好话。
+// 2026-12-16（DEC-246）改走官方签名 feed `strata.py update`（见 MainForm.EngineUpdateFeed.cs）：
+// 旧路 `setup.py --update` 只在引擎低于官方 MIN_ENGINE 地板时才替换（本机高于地板 → 一个字节不动），
+// 不是升级通道。收尾那句照旧必须按「跑前版本 vs 跑后版本」实报（EngineUpdateResultText），不按 exit code 编好话。
 public partial class MainForm
 {
     /// <summary>升级源码时要不要顺带同步引擎（DEC-232）。默认 true = 老行为。
@@ -39,24 +37,22 @@ public partial class MainForm
         }
     }
 
-    /// <summary>官方 `--update` 要跑的那个脚本：新布局 = `terminal\setup.py`（= SetupEntry 自己），
-    /// 旧布局的 SetupEntry 是 `START-HERE.bat` —— 它里面就是 `\.venv\Scripts\python.exe setup.py %*`，
-    /// 所以这里直接点名根目录的 setup.py（少一层 cmd，也不用开控制台窗）。</summary>
-    internal static string SetupScriptOf(StrataLayout layout)
-        => layout.SetupIsPython ? layout.SetupEntry : Path.Combine(layout.Root, "setup.py");
-
-    /// <summary>收尾那句话（纯函数，自检直接喂三组版本断言，不联网也不碰引擎）。
-    /// **不许把"没变"说成成功升级**：官方这条路只在低于它的最低要求时才换引擎，其余情况一个字节都不动。</summary>
+    /// <summary>收尾那句话（纯函数，自检直接喂版本样本断言，不联网也不碰引擎）。
+    /// **不许把"没变"说成成功升级**：按喂进来的版本实报（超时 / 没升到 offered 各有明确一说）。</summary>
     internal static string EngineUpdateResultText(string? before, string? after, int code)
     {
         string b = (before ?? "").Trim(), a = (after ?? "").Trim();
+        if (code == EngineUpdateTimeoutCode)
+            return "引擎更新没有完成（超时）：联网或下载卡住了，已中止；引擎仍是 " + (b.Length > 0 ? "v" + b : "未知") + "，详见日志";
+        if (code == EngineUpdateIncompleteCode)
+            return "引擎更新没有完成：引擎仍是 " + (b.Length > 0 ? "v" + b : "未知") + "（没升到签名 feed 给的新版），详见日志";
         if (code != 0)
             return "引擎更新没有完成（exit code " + code + "）：引擎仍是 " + (b.Length > 0 ? "v" + b : "未知") + "，详见日志";
         if (a.Length == 0)
-            return "引擎没装上：engine\\BUILD.json 读不到版本（这个目录里可能还没有引擎）";
+            return "引擎没装上：读不到在用引擎的版本（组件目录里可能还没有引擎）";
         if (b.Length == 0) return "引擎已装好 v" + a;
         if (!string.Equals(b, a, StringComparison.OrdinalIgnoreCase)) return "引擎已更新：v" + b + " → v" + a;
-        return "引擎没变（v" + b + "）：官方这条路只在低于它的最低要求时才替换";
+        return "引擎没变（v" + b + "）：签名 feed 没有给出更新的引擎版本（已是最新）";
     }
 
     // ---------------- 入口（设置页 Strata「维护」组那一行） ----------------
@@ -77,11 +73,11 @@ public partial class MainForm
                 "Strata 目录对不对？到设置页「Strata」节里核对。", danger: true);
             return;
         }
-        var script = SetupScriptOf(layout);
+        var script = EngineUpdateScriptOf(layout);
         if (!File.Exists(script))
         {
-            Dialogs.Message(this, "找不到 setup.py", "找不到 " + script,
-                "Strata 目录对不对？到设置页「Strata」节里核对。", danger: true);
+            Dialogs.Message(this, "找不到 strata.py", "找不到 " + script,
+                "这个功能走官方签名 feed 的 strata.py update，需要含 terminal\\strata.py 的新布局；Strata 目录对不对？", danger: true);
             return;
         }
         // 引擎 exe 正在跑就换不动（Windows 会锁住）—— 与升级同一档：先问再停，取消即零影响
@@ -90,7 +86,7 @@ public partial class MainForm
         if (needStop)
         {
             var r = Dialogs.Confirm(this, "更新引擎前先停服务",
-                "更新引擎要替换 engine 里的文件，先停止正在运行的服务。", "现在停止并继续？",
+                "更新引擎要替换正在使用的引擎文件，先停止正在运行的服务。", "现在停止并继续？",
                 yes: "停止并更新", no: "取消");
             if (r != DialogResult.Yes) return;
         }
@@ -105,14 +101,14 @@ public partial class MainForm
     void EngineUpdateWork(Settings s, Process? old, bool needStop)
     {
         var layout = StrataLayout.Resolve(s.Root);
-        var script = SetupScriptOf(layout);
         string before = ReadEngineVersion(s.Root);
+        string after = before;
         int code;
         try
         {
             if (needStop)
             {
-                LogS("更新引擎：先停服务，然后才动 engine 目录里的文件。");
+                LogS("更新引擎：先停服务，然后才动引擎组件目录里的文件。");
                 UiPost(StopServer);
                 try { old?.WaitForExit(20000); } catch { /* 已经退出 */ }
                 if (old is { HasExited: false })
@@ -122,16 +118,15 @@ public partial class MainForm
                     return;
                 }
             }
-            LogS($"$ 更新引擎: {Path.GetFileName(layout.Python)} {script} --update（cwd={layout.SetupWorkingDir}；"
-                + "与官方 UPDATE.bat 同一条路，只动引擎/依赖，不动源码）");
-            code = RunStreaming(layout.Python, new[] { script, "--update" }, layout.SetupWorkingDir, line => LogS(line));
+            var run = RunStrataEngineUpdate(layout, s.Root);
+            code = run.Code; before = run.Before; after = run.After;
         }
         catch (Exception ex)
         {
             LogS("更新引擎出错: " + ex.Message);
             code = -1;
+            after = ReadEngineVersion(s.Root);
         }
-        string after = ReadEngineVersion(s.Root);
         LogS(EngineUpdateResultText(before, after, code));
         FinishEngineUpdate(code == 0, before, after, code);
     }

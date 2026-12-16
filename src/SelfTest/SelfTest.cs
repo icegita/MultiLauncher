@@ -174,7 +174,8 @@ internal static partial class SelfTest
             var engineVersion = MainForm.ReadEngineVersion(root);
             W("local version: " + localVersion + "   engine version: " + engineVersion);
             Check("读到本地源码版本", localVersion.Length > 0);
-            Check("读到引擎版本", engineVersion.Length > 0);
+            Check("读到引擎版本（非空且像版本号，DEC-246）",
+                MainForm.LooksLikeEngineVersion(engineVersion), engineVersion);
 
             models = MainForm.ScanModels(root);
             W("models: " + models.Count);
@@ -212,6 +213,8 @@ internal static partial class SelfTest
             Seg("本程序更新", AppUpdateChecks);      // DEC-202：第 4 条链（本程序自更新）那一族 —— 纯函数喂样本，一次都不联网
 
             Seg("版本与引擎更新", VersionAndUpdateChecks);
+
+            Seg("引擎版本来源与升级通道", EngineVersionSourceChecks);
 
             Seg("Ninfer", NinferChecks);
 

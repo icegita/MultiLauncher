@@ -186,7 +186,7 @@ public partial class MainForm
         if (wantStrata) _models = strataOn ? ScanModels(root) : new List<ModelEntry>();
         // llama.cpp 侧：解析家底那段 ini 出列表与估算（DEC-079 起这一份也能就地写；拉起在 MainForm.Llama.cs）
         if (wantLlama) _llamaModels = llamaOn ? ScanLlamaModels(RouterIniPath()) : new List<ModelEntry>();
-        // Ninfer 侧（DEC-096）：段就是事实，两个后端各扫各的（关掉那一侧连扫都不扫）
+        // Ninfer 侧（DEC-096）：段就是事实（2026-12-16 起单后端 WIN）
         if (wantNinfer) _ninferModels = ninferOn ? ScanNinferModels() : new List<ModelEntry>();
         EnsureActiveModuleValid();
 
@@ -205,8 +205,7 @@ public partial class MainForm
         }
         if (ninferOn && wantNinfer)
         {
-            LogN($"已解析 {_ninferModels.Count} 个 Ninfer 模型（{NinferIniPath()}，当前后端 " +
-                 ActiveNinferBackend(_config.Current) + "）");
+            LogN($"已解析 {_ninferModels.Count} 个 Ninfer 模型（{NinferIniPath()}）");
             foreach (var m in _ninferModels.Where(m => !m.Ready))
                 LogN($"  Ninfer 模型 {m.Tag} 不可用：{m.Note}");
         }
@@ -481,7 +480,6 @@ public partial class MainForm
     {
         if (tag.Length == 0) return;
         var s = CollectSettings();
-        // 优先用「选中的那个条目」判后端：两个后端撞名时，先查 _models 会拿错边（M2 撞名场景）
         var sel = SelectedModel();
         var entry = sel is { } s0 && s0.Tag == tag
             ? s0

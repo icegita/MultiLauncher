@@ -21,7 +21,7 @@ public partial class MainForm
 {
     // ---------------- 进程与运行状态（对位 _process / _llamaProcess：视图不存状态，字段留在各模块自己这儿） ----------------
 
-    Process? _ninferProcess;                       // 壳拉起来的引擎进程（WIN = ninfer-serve-89.exe；WSL = wsl.exe 承载的那个）
+    Process? _ninferProcess;                       // 壳拉起来的引擎进程（ninfer-serve-89.exe）
     volatile bool _ninferExternal;                 // 端口上探到"不是本壳拉起"的实例
     volatile bool _ninferStopping;                 // 手动停（Kill 的退出码不算异常）
     volatile bool _ninferRunFailed;                // 状态灯红灯
@@ -29,32 +29,19 @@ public partial class MainForm
     int _ninferActivePort;                         // 引擎实际听着的内部端口（0 = 没跑）
     DateTime _ninferStartedAt;                     // 「刚起就退」多半是端口/显存/件没找到
     string _ninferRunningTag = "";                 // 这个进程跑的哪一件（= 下拉里"已加载"那一枚的判据）
-    string _ninferRunningBackend = "";             // 这个进程是哪一侧起来的（win / wsl）——关后端那一侧的校验只认这个，不认界面当前值
     internal bool NinferRunning => _ninferProcess is { HasExited: false };
 
-    // ---------------- 后端启用位（DEC-087 第④条：关掉 = 那一侧全隐身） ----------------
+    // ---------------- 后端（2026-12-16 起单后端 WIN，保留常量与纯函数签名兼容既有调用点） ----------------
 
-    /// <summary>模块开关（EnableNinfer）之外，Ninfer 内部还有两枚后端开关：
-    /// 关掉那一侧 = 不扫那侧目录、不起进程、下拉不列那侧件、高级区不出那侧的格。</summary>
-    internal static bool NinferBackendOn(Settings s, string backend) =>
-        backend == NinferIni.BackendWsl ? s.NinferWslOn : backend == NinferIni.BackendWin ? s.NinferWinOn : false;
-
-    /// <summary>当前界面上在用哪个后端（卡1 左侧那枚方块切的就是它）。段的家底另有 backend，
-    /// 两边不一致时下拉那侧已经滤掉了，这里按界面值走。</summary>
-    internal static string ActiveNinferBackend(Settings s) =>
-        s.NinferBackend == NinferIni.BackendWsl && s.NinferWslOn ? NinferIni.BackendWsl
-        : s.NinferWinOn ? NinferIni.BackendWin
-        : s.NinferWslOn ? NinferIni.BackendWsl          // WIN 被关掉时兜到还开着那一侧（"至少启用一个"由保存校验拦）
-        : NinferIni.BackendWin;
+    /// <summary>唯一后端。backend 形参仍留在若干纯函数签名上，调用点恒传这一个值。</summary>
+    internal const string ActiveBackend = NinferIni.BackendWin;
 
     // ---------------- 拉起 / 停止 ----------------
 
-    /// <summary>④ 那条护栏的纯判据：**只有 WIN 那一代要求「上下文 &gt; 设备池」**（环靠主机池补足）。
-    /// WSL 那代是全驻留形状（池 = 上下文才是它调好的样子），照 WIN 的判据去判就会把唯一那件 WSL 模型永远拦死。
-    /// 返回 null = 放行。</summary>
+    /// <summary>起前判据：上下文 &gt; 设备池（环靠主机池补足）。返回 null = 放行。
+    /// backend 形参保留只为兼容既有调用点，WIN 是唯一后端。</summary>
     internal static string? CtxVsPoolProblem(string backend, string? ctx, string? pool)
     {
-        if (backend != NinferIni.BackendWin) return null;
         if (!long.TryParse((ctx ?? "").Trim(), out var c) || !long.TryParse((pool ?? "").Trim(), out var p)) return null;
         return c > p ? null : $"上下文 {c} 必须大于设备池 {p}（WIN 这条环靠主机池补足，池子比上下文还大 = 摆位没有意义）。";
     }
@@ -79,11 +66,6 @@ public partial class MainForm
     internal Settings NinferLastStartSettingsForTest = new();
     /// <summary>自检用：界面上当前选中的 Ninfer 那件（用例跑完要把状态按回去，别污染后面的用例）。</summary>
     internal string NinferSelectedTagForTest => _config.Current.NinferModel;
-    /// <summary>自检用：把界面那枚方块按到指定那一侧（DEC-157「走段」那两条用例要造"方块在 WSL、请求要 WIN 那件"
-    /// 这个形状 —— 不然测不出"归属到底跟谁"）。只动这一格，不写盘、不重扫、不碰网关。</summary>
-    internal void SetNinferFaceForTest(string backend) => _config.Current.NinferBackend = backend;
-    internal string NinferFaceForTest => _config.Current.NinferBackend;
-
     /// <summary>「这一次起哪一件」的判据（DEC-102）：**显式 tag 优先，没给才回落到界面选中**。
     /// 现场（BUG-048，用户 10-08 的日志）：唤醒明明拿到了请求要的 tag，却只把它写进
     /// `_config.Current.NinferModel` 就调 `StartNinferServer()` —— 后者开头 `CollectSettings()` 会把
@@ -130,13 +112,7 @@ public partial class MainForm
             LogN("Ninfer 模块未启用：不拉起引擎（到设置页「通用 → 模块」里开启）");
             return;
         }
-        var backend = ActiveNinferBackend(s);
-        if (!NinferBackendOn(s, backend))
-        {
-            NinferStartFailure = $"Ninfer 的 {NinferFaceLabel(backend)} 后端没启用：不起引擎（设置页 Ninfer 节里那一侧的开关）。";
-            LogN($"Ninfer 的 {backend} 后端未启用：不起进程（设置页 Ninfer 节里那一侧的开关）");
-            return;
-        }
+        var backend = ActiveBackend;
         if (_ninferExternal)
         {
             if (!EnsurePortFree(NinferServicePortValue(), "引擎端口上已有 Ninfer 在跑"))
@@ -161,20 +137,6 @@ public partial class MainForm
                 : $"ninfer_models.ini 里没有 [{tag}] 这一段：{NinferIniPath()}\n\n要加新件请在文件里补一段（backend / file / args 三个键）。", modal);
             return;
         }
-        if (SecBackend(sec).Length > 0)
-        {
-            // DEC-157（他批的"走段"）：**起哪一条链以段里那一侧为准**，界面上那枚方块只表示"现在看着哪一侧"。
-            // 原来这里是「段与 face 不一致 = 当场拒绝 + 模态弹窗」，而网关 `/v1/models` 两侧全列、
-            // 占用估算与显存账又早按段取数（DEC-156）—— 他实跑那句"界面在 WSL、唤醒的是 WIN 那件，被提示中断"就是这个形状。
-            // 现在只剩一种真不能起的情况：**段那一侧被人在设置页关掉了**（关掉 = 那一侧全隐身，DEC-087 第④条）。
-            backend = SecBackend(sec);
-            if (!NinferBackendOn(s, backend))
-            {
-                FailNinfer("这一段所属的后端没启用", $"段 [{sec.Name}] 的 backend 是 {NinferFaceLabel(backend)}，" +
-                    $"而设置页 Ninfer 节里那一侧被关掉了（关掉 = 不扫那侧目录、不起进程）。\n到设置页把那一侧打开，或换一件 {NinferFaceLabel(ActiveNinferBackend(s))} 那侧的。", modal);
-                return;
-            }
-        }
         // 先算这一把命令行（摘模板旗标 + 按界面值追加 + 壳定那三枚），再照**它**过一遍护栏：
         // 界面上留空 = 把模板那枚摘掉，只看段里的模板判不出"少了 --max-shared-prefixes 0"这一档。
         var enginePort = NinferInternalPortValue();
@@ -192,39 +154,20 @@ public partial class MainForm
             return;
         }
         // 从公开口进来的请求走排队那一档：人自己点按钮 = 上面已经当场拒绝（DEC-083 第 6 条"分入口"）
-        ProcessStartInfo psi;
-        if (backend == NinferIni.BackendWsl)
+        var dir = s.NinferDir.Trim();
+        var exe = Path.Combine(dir, NinferExeName(dir));
+        if (!File.Exists(exe)) { FailNinfer("找不到引擎可执行", "ninfer-serve-89.exe 不在：" + exe +
+            "\n\n引擎目录对不对？（设置页 Ninfer 节「引擎目录」）", modal); return; }
+        ProcessStartInfo psi = new ProcessStartInfo(exe)
         {
-            var distro = s.NinferDistro.Trim();
-            var bin = s.NinferWslBin.Trim();
-            if (distro.Length == 0 || bin.Length == 0) { FailNinfer("WSL 侧没配全", "发行版与引擎可执行路径都不能空（设置页 Ninfer 节 WSL 那一组）。", modal); return; }
-            // 旧壳实测：服务这条**不经过 bash -lc**（那是辅助命令用的），直接 wsl.exe -d <distro> <bin> <件> <旗标…>
-            psi = new ProcessStartInfo("wsl.exe",
-                $"-d {WslQuote(distro)} {bin} {WslQuote(sec.File)} {argv}")
-            {
-                UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-            };
-            LogN(RedactApiKey($"$ wsl -d {distro} {bin} {sec.File} {argv}", ApiKeyValue()));
-        }
-        else
-        {
-            var dir = s.NinferDir.Trim();
-            var exe = Path.Combine(dir, NinferExeName(dir));
-            if (!File.Exists(exe)) { FailNinfer("找不到引擎可执行", "ninfer-serve-89.exe 不在：" + exe +
-                "\n\n引擎目录对不对？（设置页 Ninfer 节「WIN 后端 → 引擎目录」）", modal); return; }
-            psi = new ProcessStartInfo(exe)
-            {
-                WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true,
-            };
-            // **件是位置参数、要排在所有旗标前面**（引擎 usage = `<model.ninfer> [options]`）→ 走 NinferWinArgv 那一个家
-            foreach (var a in NinferWinArgv(sec.File, argv)) psi.ArgumentList.Add(a);
-            foreach (var (k, v) in NinferRingEnv) psi.Environment[k] = v;      // 环需要的那五枚：缺一枚就是静默答错
-            LogN(RedactApiKey("$ " + exe + " " + string.Join(" ", NinferWinArgv(sec.File, argv)), ApiKeyValue()));
-            LogN("$ 注入环境变量：" + string.Join(" ", NinferRingEnv.Select(e => e.Key + "=" + e.Value)));
-        }
+            WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+        };
+        // **件是位置参数、要排在所有旗标前面**（引擎 usage = `<model.ninfer> [options]`）→ 走 NinferWinArgv 那一个家
+        foreach (var a in NinferWinArgv(sec.File, argv)) psi.ArgumentList.Add(a);
+        foreach (var (k, v) in NinferRingEnv) psi.Environment[k] = v;      // 环需要的那五枚：缺一枚就是静默答错
+        LogN(RedactApiKey("$ " + exe + " " + string.Join(" ", NinferWinArgv(sec.File, argv)), ApiKeyValue()));
+        LogN("$ 注入环境变量：" + string.Join(" ", NinferRingEnv.Select(e => e.Key + "=" + e.Value)));
         try
         {
             _ninferReadyTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -258,27 +201,14 @@ public partial class MainForm
             _ninferProcess = p;
             _ninferActivePort = enginePort;
             _ninferRunningTag = sec.Name;
-            _ninferRunningBackend = backend;        // 设置页要按"跑的是哪一侧"拦关开关（界面上切过去了不算）
             // 同 Strata：手动起件不走网关唤醒路径，锚点在这里补一次（就绪那一刻再补一次）
             GatewayFor(ModelEntry.BackendNinfer)?.NoteUpstreamActivity();
             _ninferStartedAt = DateTime.UtcNow;
             ResetNinferStats();
             SetButtons(true);
             RefreshStatusUi();
-            LogN($"引擎已拉起（{backend} · 内部端口 {enginePort} · 这一件 = {sec.Name}）：壳守公开端口 {NinferPublicPortValue()}，" +
-                 $"空闲 {NinferIdleMinutes(s, backend)} 分钟没有请求就停服还显存，下次请求自动起（本机约 9 秒 / WSL 约 15 秒）");
-            // DEC-157（走段）：起来的那一侧与界面上那枚方块不一致时，**方块跟着过去**（落点 = [Current]，
-            // 与人点方块是同一条路 = DEC-087 四联动第 3 条）。网关不动（它守公开口，与哪条链在跑无关）；
-            // 模型下拉按新那侧的件表重列一次（DEC-097⑤：只重扫 Ninfer 这一家，别家日志一个字都不多）。
-            // 参数格不在这里换 —— 那归 DEC-155 的跟模型那一条（FollowModelInPage → ApplyNinferRecord），别长第二个落点。
-            if (!string.Equals(_config.Current.NinferBackend, backend, StringComparison.Ordinal))
-            {
-                _config.Current.NinferBackend = backend;
-                SaveConfig(commitParams: false);
-                RefreshNinferBackendUi();
-                RefreshModels(NinferKey);
-                RefreshStatusUi();
-            }
+            LogN($"引擎已拉起（内部端口 {enginePort} · 这一件 = {sec.Name}）：壳守公开端口 {NinferPublicPortValue()}，" +
+                 $"空闲 {NinferIdleMinutes(s, backend)} 分钟没有请求就停服还显存，下次请求自动起（本机约 9 秒）");
         }
         catch (Exception ex)
         {
@@ -359,7 +289,6 @@ public partial class MainForm
         _ninferExternal = false;
         _ninferActivePort = 0;
         _ninferRunningTag = "";
-        _ninferRunningBackend = "";
         _ninferStartedAt = default;
         _ninferOp = "";
         _ninferReadyTcs?.TrySetException(new InvalidOperationException($"引擎进程已退出 (exit code {code})"));

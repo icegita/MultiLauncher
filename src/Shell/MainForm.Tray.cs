@@ -49,9 +49,6 @@ public partial class MainForm
         WindowState = FormWindowState.Normal;
         Activate();
         ApplyPendingFollowPage();      // DEC-125①：藏在托盘/最小化期间被唤醒起来的那一件，现在才跟过去
-        // BUG-086：静默启动那阵把 wsl.exe 那趟压下来了（`\\wsl$` 不通才会走到这儿）—— 窗口到眼前了再补一次，
-        // 别让那个黑框落在开机那一瞬。一个人只补一次（补完标志就落回去）。
-        if (_ninferWslFallbackDeferred) { _ninferWslFallbackDeferred = false; RefreshNinferWslArtifacts(); }
     }
 
     // DEC-125①：从最小化恢复也算"窗口到眼前了"（ShowMainWindow 覆盖不到用户点任务栏那一条）。
@@ -78,7 +75,7 @@ public partial class MainForm
                 ? LlamaSectionEdits(CollectSettings(), _llamaEffective) : new List<LlamaIni.IniEdit>();
             // DEC-096：Ninfer 那一组的落点是选中那一段的 args（同一张确认框，第三组明细）
             var ninferSec = _ninferLoadedTag.Length > 0
-                ? NinferPendingChanges(CollectSettings(), ActiveNinferBackend(_config.Current), _ninferEffective)
+                ? NinferPendingChanges(CollectSettings(), ActiveBackend, _ninferEffective)
                 : new List<string>();
             string Detail(LlamaIni.IniEdit p)
             {

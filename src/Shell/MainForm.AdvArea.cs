@@ -57,19 +57,16 @@ public partial class MainForm
             + "只这一族两件有；开关只改壳自己的运行产物里的 qwen4_loop 键，不动引擎那边的家底（只读）",
             () => IsQwen4LoopModel(SelectedTag())));
 
-        // —— Ninfer 一套（DEC-096：值都住在 ninfer_models.ini 选中那一段的 args 里；格子随当前后端换）——
-        //  设备池/预填充/主机缓存 = 同一格位换项表（选项按代给，DEC-086：WSL 没有 dflash2）
+        // —— Ninfer 一套（DEC-096：值都住在 ninfer_models.ini 选中那一段的 args 里）——
+        //  设备池/预填充/主机缓存 = 下拉档（WIN 那一代）
         //  表外值（段里手写过、界面项表没有的）由 SelectWithFallback 补成一项再选中，不静默丢
         //  DEC-107（他第 2 条：「单选项(除了空白)下拉菜单就不用下拉形式来做，只用输入框，投机深度虽然
         //    有 2 个选项，但也纳入进来」）：**投机方式与投机深度改成输入框** —— 取值仍由起前校验拦
-        //    （WSL 只认 mtp/dflash、WIN 只认 dflash2、深度须为 ≥1 的整数，非法值拒绝启动并说明）；
+        //    （投机方式只认 dflash2/mtp、深度须为 ≥1 的整数，非法值拒绝启动并说明）；
         //    共享前缀上限（--max-shared-prefixes，唯一安全值 0）**整格去掉**（他第 1 条），那枚旗标
         //    照旧从段里透传，起前"必须 0"的护栏仍在（判实际命令行，缺了拒绝启动）。
-        bool WinOnly() => ActiveNinferBackend(_config.Current) == NinferIni.BackendWin;
-        bool WslOnly() => ActiveNinferBackend(_config.Current) == NinferIni.BackendWsl;
         _advNinfer.BackColor = UiTheme.Card;
-        // 同一格位两代各一只控件的三档：WSL 文本框、WIN 下拉（原型对照表「施工唯一判据源」那一行）。
-        // 读值只有一个家 = NinferPoolValue()/NinferDraftValue()/NinferPrefillValue()，别在收集处再分岔一次。
+        // 同一格位只一只控件：设备池 / 分块预填充用下拉、投机深度用文本框。
         //
         // 2026-12-09 他点名「几个模块的参数顺序尽量统一，相同参数排前面，差异化的往后」——三页高级区照同一张槽位表排：
         //   ① 采样六格（temperature / top-p / top-k / min-p / presence-penalty / repeat-penalty；谁没这格就顺位前移）
@@ -79,37 +76,24 @@ public partial class MainForm
         //   ④ 预填充（Strata prefill / Ninfer 分块预填充）
         //   ⑤ 之后才是各模块独有的（Ninfer 从设备池起，Strata 从 arena pin / 指定显卡起）
         // 排序只改界面呈现，`CollectSettings` / 物化一个字没动 —— 值从哪来、写到哪去跟顺序无关。
-        AddAdv(_advNinfer, "temperature", _txtNinferTemperature, "服务级默认温度（--temperature，只 WIN）；客户端显式传参时以客户端为准", WinOnly);
-        AddAdv(_advNinfer, "top-p", _txtNinferTopP, "服务级默认 top-p（--top-p，只 WIN）", WinOnly);
-        AddAdv(_advNinfer, "top-k", _txtNinferTopK, "服务级默认 top-k（--top-k，只 WIN）", WinOnly);
-        AddAdv(_advNinfer, "presence-penalty", _txtNinferPresence, "服务级默认 presence-penalty（--presence-penalty，只 WIN）", WinOnly);
-        AddAdv(_advNinfer, "投机方式", _txtNinferSpec, "草稿头是哪一路（--spec）。取值按代给：WSL = mtp / dflash，WIN = dflash2；" +
+        AddAdv(_advNinfer, "temperature", _txtNinferTemperature, "服务级默认温度（--temperature）；客户端显式传参时以客户端为准");
+        AddAdv(_advNinfer, "top-p", _txtNinferTopP, "服务级默认 top-p（--top-p）");
+        AddAdv(_advNinfer, "top-k", _txtNinferTopK, "服务级默认 top-k（--top-k）");
+        AddAdv(_advNinfer, "presence-penalty", _txtNinferPresence, "服务级默认 presence-penalty（--presence-penalty）");
+        AddAdv(_advNinfer, "投机方式", _txtNinferSpec, "草稿头是哪一路（--spec）。取值 dflash2 / mtp；" +
             "留空 = 不写这枚；写错 = 引擎 FATAL missing component 几秒就退（起前会校验）");
-        AddAdv(_advNinfer, "投机深度", _txtNinferDraftWsl, "每轮草稿 token 数（--draft-tokens，WSL 文本框）。" +
-            "温度 0 下改深度会换开放文本的措辞", WslOnly);
-        AddAdv(_advNinfer, "投机深度", _txtNinferDraft, "每轮草稿 token 数（--draft-tokens）。WIN 常用 4 / 12 两档（起前校验只要求 ≥1 的整数）。" +
-            "温度 0 下改深度会换开放文本的措辞", WinOnly);
-        AddAdv(_advNinfer, "分块预填充", _txtNinferPrefillWsl, "长上下文的分块预填充（--prefill-chunk，WSL 文本框）。" +
-            "留空 = 从命令行消失 = 用引擎默认", WslOnly);
-        AddAdv(_advNinfer, "分块预填充", _cboNinferPrefill, "长上下文的分块预填充（--prefill-chunk）。WIN 大于 4,096 拒绝启动（实测会丢埋针）", WinOnly);
+        AddAdv(_advNinfer, "投机深度", _txtNinferDraft, "每轮草稿 token 数（--draft-tokens）。常用 4 / 12 两档（起前校验只要求 ≥1 的整数）。" +
+            "温度 0 下改深度会换开放文本的措辞");
+        AddAdv(_advNinfer, "分块预填充", _cboNinferPrefill, "长上下文的分块预填充（--prefill-chunk）。大于 4,096 拒绝启动（实测会丢埋针）");
         // —— 以下 Ninfer 独有 ——
-        AddAdv(_advNinfer, "设备池", _txtNinferPoolWsl, "显存里的 KV 池（--kv-capacity），64 token = 1 页。" +
-            "WSL 那代是全驻留形状（现值 = 上下文 262,144）；auto 与 17,920 以下一律拒绝启动（超池逐字节重发会把实例打砖）", WslOnly);
         AddAdv(_advNinfer, "设备池", _cboNinferPool, "显存里的 KV 池（--kv-capacity），64 token = 1 页。" +
-            "WIN 只有这三档；auto 与 17,920 以下一律拒绝启动（超池逐字节重发会把实例打砖）", WinOnly);
-        AddAdv(_advNinfer, "主机缓存", _cboNinferHostKib, "内存里钉住的主机 KV 池（--host-kv-mib，只 WIN —— WSL 那代没有这枚旗标）。" +
-            "大于 16,384 拒绝：256K 内实测无收益、纯吃内存", WinOnly);
+            "只有这三档；auto 与 17,920 以下一律拒绝启动（超池逐字节重发会把实例打砖）");
+        AddAdv(_advNinfer, "主机缓存", _cboNinferHostKib, "内存里钉住的主机 KV 池（--host-kv-mib）。" +
+            "大于 16,384 拒绝：256K 内实测无收益、纯吃内存");
         AddAdv(_advNinfer, "输出上限", _txtNinferMaxTokens, "单次回复的 token 上限（--default-max-tokens）；思考 token 也计入。必须 > 0 才会写进命令行");
-        AddAdv(_advNinfer, "并发数", _txtNinferConcurrency, "同时接几条请求（--max-concurrency，只 WSL 给格：现值 2）。" +
-            "WIN 那条环架构级硬拒 mc>1，长上下文与多通道互斥，所以那一侧根本不给这一格", WslOnly);
-        AddAdv(_advNinfer, "状态槽数", _txtNinferSlots, "设备状态镜像的槽数（--device-state-slots，只 WSL）。留空 = 从命令行消失 = 用引擎默认（2）", WslOnly);
-        AddAdv(_advNinfer, "排队上限", _txtNinferPending, "最多排几条请求（--max-pending-requests，只 WSL）", WslOnly);
-        AddAdv(_advNinfer, "排队超时（秒）", _txtNinferPendingSec, "排在队列里最多等多久（--pending-timeout-ms，只 WSL）。**界面上按秒填**，传之前 ×1000", WslOnly);
-        _advNinferToggles.Add(("视觉", _swNinferVision, "多模态/视觉支持（--vision，只 WSL 那代传）；关闭可省约 0.6 GiB 显存", WslOnly));
         _advNinferToggles.Add(("草稿头模式", _swNinferLmHead,
             "勾选 = 剪枝 + Q4 优化草稿头（draft 快、接受率略低）；取消 = 主模型完整 lm-head 出草稿（接受率更高、draft 略慢）。" +
             "与 llama.cpp 的同名旗标**语义相反**，别照那边的印象拨", null));
-        _advNinferToggles.Add(("保留思考", _swNinferPreserve, "响应里保留思考过程（--preserve-thinking，只 WSL 那代传）", WslOnly));
         // （DEC-107：Ninfer 也给了卡2「附加参数」格 —— 原"给了就绕过起前护栏"的顾虑随护栏改成判**实际命令行**
         //   而消失：附加参数走 BuildNinferArgvLine 末尾追加，护栏判的正是那一把最终 argv）
 

@@ -468,8 +468,8 @@ public partial class MainForm
     void UpdateVersionRowValue()
     {
         if (!_kv.TryGetValue("版本", out var v)) return;
-        v.Text = SidebarVersionText(_activeModule, ActiveNinferBackend(_config.Current),
-            NinferVersionForSettings, NinferWslVersionForSettings,
+        v.Text = SidebarVersionText(_activeModule, ActiveBackend,
+            NinferVersionForSettings,
             ModuleRegistry.LlamaEnabled(_config.Current) ? LlamaIni.RuntimeVersion(_config.Current.LlamaDir) : "-",
             _engineVersion.Length > 0 ? "v" + _engineVersion : "-");
     }
@@ -478,9 +478,9 @@ public partial class MainForm
     /// 两个版本串（llama 的运行时版本 / strata 的引擎版本）由调用方算好传进来（带 "v" 前缀或 "-"），
     /// 这一层只按模块分流 + 兜底 —— 别把读文件/拉子进程的活搬进来（自检要穷举它）。</summary>
     internal static string SidebarVersionText(string key, string ninferBackend,
-        Func<string> winVersion, Func<string> wslVersion, string llamaVersion, string strataVersion) => key switch
+        Func<string> winVersion, string llamaVersion, string strataVersion) => key switch
     {
-        NinferKey => ShortVersionForSidebar(ninferBackend == NinferIni.BackendWsl ? wslVersion() : winVersion()),
+        NinferKey => ShortVersionForSidebar(winVersion()),
         LlamaKey => llamaVersion.Length > 0 ? llamaVersion : "-",
         // 2026-10-15（他拍）：strata 报引擎版本（engine/BUILD.json 那份 = 实际跑着的产物）。
         // 源码版本只在"改了源码没重编"时与它分叉，那种情况走日志（RefreshVersions），不上界面。

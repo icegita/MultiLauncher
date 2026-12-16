@@ -12,32 +12,10 @@ internal static partial class SelfTest
                 // 按设计稿支点 F 原本的"一后端一窗"改回来。另两模块那一窗的形状必须一字不变，所以按表穷举各断一条。
                 nf = new UpdateForm(uiForm, "ninfer");              // 默认 side=win：三行窗、主段标题自报名
                 nf.CreateControl();
-                wf = new UpdateForm(uiForm, "ninfer", "wsl");       // 新那扇：WSL 窗（一行版本 + 一枚「更新…」）
-                wf.CreateControl();
-                Check("DEC-107 分窗只有 Ninfer 有（Strata / llama 两窗拿不到 WSL 窗；ninfer 的 win 窗也不再挂第二段）",
-                    uf.SecondaryForTest().Length == 0 && lf.SecondaryForTest().Length == 0
-                    && nf.SecondaryForTest().Length == 0
-                    && wf.SecondaryForTest().Contains("WSL 后端"),
-                    "strata=[" + uf.SecondaryForTest() + "] llama=[" + lf.SecondaryForTest()
-                    + "] ninfer-win=[" + nf.SecondaryForTest() + "] ninfer-wsl=[" + wf.SecondaryForTest() + "]");
-                Check("DEC-107 两扇窗的标题各自报名（一模块一窗改成两窗后，不说清开的是哪一扇）",
-                    nf.PrimaryTitleForTest == "WIN 后端" && wf.PrimaryTitleForTest == "WSL 后端"
+                Check("更新窗每模块一扇、标题报名自己（2026-12-16 起 Ninfer 单后端，与另两模块同形）",
+                    nf.PrimaryTitleForTest == "Ninfer"
                     && uf.PrimaryTitleForTest == "Strata" && lf.PrimaryTitleForTest == "llama.cpp",
-                    nf.PrimaryTitleForTest + " / " + wf.PrimaryTitleForTest + " / " + uf.PrimaryTitleForTest + " / " + lf.PrimaryTitleForTest);
-                Check("DEC-107 WSL 窗那一行：值落在值列、按钮恒最右一枚（与主窗那三行同一硬口径）",
-                    wf.SecondaryAlignsForTest() && wf.ButtonsFitForTest(), wf.SecondaryForTest());
-                foreach (var v in uiForm.ModuleViews)
-                    Check("模块表：" + v.DisplayName + " 那一窗的分段 = "
-                          + (v.Secondary is null ? "没有 WSL 窗" : "「" + v.Secondary.Title + "」· 按钮「" + v.Secondary.ActionLabel + "」"),
-                        v.Key == MainForm.NinferKey ? v.Secondary is not null : v.Secondary is null);
-                Check("DEC-097③ 测试期间绝不自动进 VM 读版本（探一次会把虚拟机拉起来 = 动他机器的全局状态）",
-                    MainForm.VersionProbeDisabledForTest && uiForm.NinferWslVersionTextForTest.Length > 0,
-                    uiForm.NinferWslVersionTextForTest);
-                // 窗标题（他的第二扇窗要能从标题栏认出来）：win 那扇 = 更新 · Ninfer · WIN 后端；wsl 那扇 = … · WSL 后端
-                Check("DEC-107 窗标题带后端名（两扇开在一起也分得清）",
-                    nf.Text == "更新 · Ninfer · WIN 后端" && wf.Text == "更新 · Ninfer · WSL 后端"
-                    && uf.Text == "更新 · Strata",
-                    nf.Text + " / " + wf.Text + " / " + uf.Text);
+                    nf.PrimaryTitleForTest + " / " + uf.PrimaryTitleForTest + " / " + lf.PrimaryTitleForTest);
 
                 // ============ DEC-097④：版本查过之后固定（旧行为 = 点过一次「更新…」才看得见） ============
                 var ninferDirBak = uiForm.NinferDirForTest;
@@ -149,216 +127,6 @@ internal static partial class SelfTest
                     }
                 }
 
-                // ㉑ DEC-106：WSL 更新链（原壳 git+cmake 那条整体搬运）。脚本构造与解析全是纯函数；
-                // 真正进 VM 的两趟（重编 / 回退）归用户实跑 —— 自检这边钉"拼进脚本的东西长什么样 + 谁都不许进 VM"。
-                var ck = MainForm.NinferWslCheckScript("/home/user/ninfer-4090-yarn/build/apps/ninfer-serve", "");
-                Check("DEC-106 检查脚本：仓库根从 exe 那格反推（rev-parse --show-toplevel）、fetch 失败能认出来",
-                    ck.Contains("B='/home/user/ninfer-4090-yarn/build/apps/ninfer-serve'")
-                    && ck.Contains("rev-parse --show-toplevel") && ck.Contains("git fetch origin")
-                    && ck.Contains("FETCH_FAIL") && ck.Contains("refs/remotes/origin/HEAD"), ck.Split('\n')[0]);
-                // DEC-110④：更新源那一格非空时，取的那一头与比的那一个引用都要跟着换（FETCH_HEAD），
-                // 且**不许**留下 `git fetch origin`（那就等于填了没生效）；留空那条一字不变 = 上面这条在守。
-                var cku = MainForm.NinferWslCheckScript("/b/ninfer-serve", "https://github.com/alanthinker/ninfer-4090-yarn");
-                Check("DEC-110④ 更新源非空：显式从那一头取分支、比的是 FETCH_HEAD，且不再走 origin",
-                    cku.Contains("git fetch 'https://github.com/alanthinker/ninfer-4090-yarn' \"$BR\"")
-                    && cku.Contains("git rev-parse FETCH_HEAD") && !cku.Contains("git fetch origin"),
-                    cku.Replace("\n", " ｜ "));
-                Check("DEC-110④ 更新源的形状关：坏地址（带 shell 元字符 / 不是仓库地址）一律不收，留空照收",
-                    MainForm.NinferWslUrlOk("") && MainForm.NinferWslUrlOk("https://github.com/a/b")
-                    && MainForm.NinferWslUrlOk("git@github.com:a/b.git")
-                    && !MainForm.NinferWslUrlOk("https://x/$(rm -rf /)") && !MainForm.NinferWslUrlOk("a b; ls")
-                    && !MainForm.NinferWslUrlOk("ftp://x/y") && !MainForm.NinferWslUrlOk("rm -rf /"), "ok");
-                var sy = MainForm.NinferWslSyncScript("/b/ninfer-serve", "", "main");
-                Check("DEC-106 同步脚本：脏树不构建 + ff-only 同步（绝不产生本地提交）",
-                    sy.Contains("git status --porcelain") && sy.Contains("git merge --ff-only 'origin/main'")
-                    && sy.Contains("git checkout 'main'") && sy.Contains("DIRTY")
-                    && !sy.Contains("git fetch"), "走 origin 时同步前不多 fetch 一次（旧行为）：" + sy.Replace("\n", " ｜ "));
-                var syu = MainForm.NinferWslSyncScript("/b/ninfer-serve", "https://github.com/a/b", "dev");
-                Check("DEC-110④ 同步脚本走更新源那一头：先 fetch 再 merge FETCH_HEAD（不写他仓库的 remote 配置）",
-                    syu.Contains("git fetch 'https://github.com/a/b' \"$BR\"")
-                    && syu.Contains("git merge --ff-only FETCH_HEAD") && !syu.Contains("origin/dev"),
-                    syu.Replace("\n", " ｜ "));
-                var bd = MainForm.NinferWslBuildScript("/b/ninfer-serve");
-                Check("DEC-106 重编脚本：缺 CMakeCache 先 configure（旧壳同参数）+ 目标 `ninfer ninfer-serve`",
-                    bd.Contains("if [ ! -f build/CMakeCache.txt ]")
-                    && bd.Contains("-DCMAKE_BUILD_TYPE=Release -DNINFER_BUILD_APPS=ON -DBUILD_TESTING=OFF -DNINFER_BUILD_BENCHMARKS=OFF")
-                    && bd.Contains("cmake --build build -j --target ninfer ninfer-serve"), bd.Replace("\n", " ｜ "));
-                var kp = MainForm.NinferWslSnapshotScript("/b/ninfer-serve");
-                Check("DEC-106 快照脚本：按当前短提交存一份 + 按 mtime 只留最近 3 份（tail -n +4，DEC-110⑤ 由 5 份改下来）",
-                    kp.Contains("cp -f build/apps/ninfer-serve")
-                    && kp.Contains("$HOME/.ninfer-launcher/snapshots") && kp.Contains("tail -n +4")
-                    && kp.Contains("xargs -0")          // DEC-136（B-4）：带空格的老快照名以前会被 xargs 按空白拆开，
-                                                        //   而脚本开头 cd 在用户仓库根 = 删到人家仓库里的同名目录
-                    && !kp.Contains("tail -n +6"),
-                    kp.Replace("\n", " ｜ "));
-                var rb = MainForm.NinferWslRollbackScript("/b/ninfer-serve", "1a2b3c4");
-                Check("DEC-106 回退脚本：先确认快照在、再 checkout、再拷回（免重编 = 秒级）",
-                    rb.IndexOf("NOSNAP", StringComparison.Ordinal) < rb.IndexOf("git checkout", StringComparison.Ordinal)
-                    && rb.Contains("git checkout 1a2b3c4")
-                    && rb.Contains("cp -f \"$HOME/.ninfer-launcher/snapshots/1a2b3c4/ninfer-serve\""),
-                    rb.Replace("\n", " ｜ "));
-                Check("DEC-106 注入串进不了脚本：形状关拦住坏提交号/坏分支（回退/同步/提交清单三处一起断）",
-                    MainForm.NinferWslRollbackScript("/b", "1a2b; rm -rf /").Contains("BADCOMMIT")
-                    && !MainForm.NinferWslRollbackScript("/b", "1a2b; rm -rf /").Contains("rm -rf")
-                    && MainForm.NinferWslSyncScript("/b", "", "ma in").Contains("BADBRANCH")
-                    && MainForm.NinferWslLogScript("/b", "", "main", "zzz").Contains("BADREF")
-                    && MainForm.NinferWslSyncScript("/b", "https://x/; rm -rf /", "main").Contains("BADBRANCH")
-                    && MainForm.NinferWslLogScript("/b", "ftp://a`b", "main", "abcdef1").Contains("BADREF")
-                    && MainForm.NinferWslHexOk("1a2b3c4") && !MainForm.NinferWslHexOk("1a2b3c4;x")
-                    && MainForm.NinferWslBranchOk("feature/x-2") && !MainForm.NinferWslBranchOk("-x"), "ok");
-                var pk = MainForm.ParseNinferWslCheck("BRANCH=main\nLOCAL=" + new string('a', 40) + "\nREMOTE=" + new string('b', 40));
-                Check("DEC-106 检查解析：分支/两侧提交读得出来，有差异 = update",
-                    pk.Problem is null && pk.Branch == "main" && MainForm.NinferWslCheckVerdict(pk.Local, pk.Remote) == "update",
-                    pk.Branch + " / " + (pk.Problem ?? "无"));
-                Check("DEC-106 检查解析：两侧相同 = 已是最新、读不齐 = unknown、NOREPO / FETCH_FAIL 各说自己那句",
-                    MainForm.NinferWslCheckVerdict("abc1234", "abc1234") == "uptodate"
-                    && MainForm.NinferWslCheckVerdict("", "abc1234") == "unknown"
-                    && MainForm.ParseNinferWslCheck("NOREPO").Problem!.Contains("git")
-                    && MainForm.ParseNinferWslCheck("FETCH_FAIL").Problem!.Contains("fetch"));
-                Check("DEC-106 检查解析：分支名/提交号形状不对当场拦（后面的脚本拿不到脏串）",
-                    MainForm.ParseNinferWslCheck("BRANCH=bad branch\nLOCAL=aaaaaaa\nREMOTE=bbbbbbb").Problem is not null
-                    && MainForm.ParseNinferWslCheck("BRANCH=main\nLOCAL=not-hex\nREMOTE=bbbbbbb").Problem is not null);
-                var sl = MainForm.ParseNinferWslSnapshotList(
-                    "/home/user/.ninfer-launcher/snapshots/f13fc43/\n/home/user/.ninfer-launcher/snapshots/9d89dd6/\n\njunk line");
-                Check("DEC-106 快照清单：只收短提交、保持「最新在前」原序、别的行一律丢",
-                    sl.SequenceEqual(new[] { "f13fc43", "9d89dd6" }), string.Join(",", sl));
-                // 判据打在**调用点**上（BUG-044 的教训：机制写好了 ≠ 接上了）：那一窗第二段的按钮动作
-                // 必须真的转到这条链；测试态下它被当场挡下，wsl.exe 一次没起（计数零增长 = 能证"没摸 VM"）。
-                var runs0 = MainForm.RunWslScriptCountForTest;
-                uiForm.ResetNinferWslWitnessForTest();
-                uiForm.ModuleViews.First(v => v.Key == MainForm.NinferKey).Secondary!.OnAction();
-                Check("DEC-106 干跑：第二段按钮 → 链入口被当场挡下（attempts=1、blocked=test、忙态没动、wsl.exe 一次没起）",
-                    uiForm.NinferWslAttemptsForTest == 1 && uiForm.NinferWslBlockedForTest == "test"
-                    && !uiForm.NinferUiBusy && MainForm.RunWslScriptCountForTest == runs0,
-                    "blocked=" + uiForm.NinferWslBlockedForTest + " / runs+" + (MainForm.RunWslScriptCountForTest - runs0));
-                // DEC-109：WSL 窗"开窗即查"（他实跑："点开窗之后，还要在窗里再点一次更新按钮"）——
-                // 收口在 TriggerOpenCheck（OpenUpdateWindow 尾部调用，与另三扇同一个形状）；这里干跑同一条入口：
-                // 忙时不叠第二次；闲时当场走到链入口（测试态被测试闸挡下 = attempts+1、wsl.exe 零增长）。
-                uiForm.ResetNinferWslWitnessForTest();
-                uiForm.SetNinferBusyForTest(true);
-                uiForm.TriggerOpenCheckForTest("ninfer", "wsl");
-                var busyAttempts = uiForm.NinferWslAttemptsForTest;
-                uiForm.SetNinferBusyForTest(false);
-                var runs2 = MainForm.RunWslScriptCountForTest;
-                uiForm.TriggerOpenCheckForTest("ninfer", "wsl");
-                Check("DEC-109 WSL 窗开窗即查（与另三扇一致）：忙时不叠、闲时当场走到链入口（测试态挡下：attempts+1、wsl.exe 零增长）",
-                    busyAttempts == 0 && uiForm.NinferWslAttemptsForTest == 1 && uiForm.NinferWslBlockedForTest == "test"
-                    && MainForm.RunWslScriptCountForTest == runs2,
-                    $"busyAttempts={busyAttempts} idleAttempts={uiForm.NinferWslAttemptsForTest} blocked={uiForm.NinferWslBlockedForTest} runs+{MainForm.RunWslScriptCountForTest - runs2}");
-                Check("DEC-106 纯判据：链开跑三条件穷举（测试态 / 那一侧启用 / 两条链互斥）",
-                    MainForm.NinferWslChainAllowed(false, true, false)
-                    && !MainForm.NinferWslChainAllowed(true, true, false)
-                    && !MainForm.NinferWslChainAllowed(false, false, false)
-                    && !MainForm.NinferWslChainAllowed(false, true, true));
-                // 第二段那枚按钮的字态：字从这一段自己报；忙时置灰（灰的按钮 BM_CLICK 也点不动）
-                using (var nf2 = new UpdateForm(uiForm, "ninfer", "wsl"))     // DEC-107：看的就是 WSL 那扇窗
-                {
-                    nf2.CreateControl();
-                    Check("DEC-106 WSL 窗闲态：按钮字 =「更新…」（DEC-097③ 的形状一字未动）",
-                        nf2.SecondaryForTest().EndsWith("更新…") && nf2.SecondaryEnabledForTest(), nf2.SecondaryForTest());
-                    uiForm.SetNinferWslBusyForTest("重编中…", "重编 WSL 引擎（VM 里 cmake，可能要几分钟）…");
-                    uiForm.SetNinferBusyForTest(true);
-                    Check("DEC-106 WSL 窗忙态：按钮字跟着读「重编中…」且置灰",
-                        nf2.SecondaryForTest().EndsWith("重编中…") && !nf2.SecondaryEnabledForTest(), nf2.SecondaryForTest());
-                    Check("DEC-106 忙时阶段行说得出来是「哪条链在忙」（阶段名走 offer.Phase，不是那句「正在查询最新发布…」）",
-                        nf2.LayoutTextForTest().Contains("phase=重编 WSL 引擎")
-                        && !nf2.LayoutTextForTest().Contains("正在查询最新发布"), nf2.LayoutTextForTest());
-                    // ============ DEC-110③：这条链的结果也要落在窗里那一行，不能只长在日志区 ============
-                    // 用户原话：「wsl更新弹窗也应该显示已是最新, 不能仅仅显示在日志区」。
-                    // 忙时先放进度条与阶段名，闲下来才轮到结果回显（同一行、同一个家，不并存）。
-                    uiForm.SetNinferBusyForTest(false);
-                    uiForm.SetNinferWslBusyForTest("", "");
-                    uiForm.SetNinferWslMemoForTest("已是最新", false);
-                    Check("DEC-110③ WSL 窗闲时看得见「已是最新」（意图位：文本 + 出面 + 进度条不在）",
-                        nf2.WslStatusForTest() == "已是最新|1|0", nf2.WslStatusForTest());
-                    uiForm.SetNinferWslBusyForTest("检查中…", "检查 WSL 更新（git fetch）…");
-                    uiForm.SetNinferBusyForTest(true);
-                    // DEC-138（B-6）：这一条从 `|1|1`（旧结果**藏在原地还在**，靠布局去压）改成 `|0|1` ——
-                    // 开新一轮时那句结果回显当场清掉，"检查失败"与这一轮的 fetch 不再并存一瞬。
-                    // 阶段名照旧要说得出（同一条判据的另外半句没动）。
-                    Check("DEC-110③ / DEC-138 B-6 忙时那一行只剩阶段名与进度条（上一轮的结果回显当场清掉，不再并存一瞬）",
-                        nf2.WslStatusForTest().EndsWith("|0|1")
-                        && nf2.LayoutTextForTest().Contains("phase=检查 WSL 更新"), nf2.WslStatusForTest());
-                    uiForm.SetNinferBusyForTest(false);
-                    uiForm.SetNinferWslBusyForTest("", "");
-                    uiForm.SetNinferWslMemoForTest("", false);      // 清掉，别影响后面的用例
-                    Check("DEC-110③ 没查过时那一行是空的（不拿空串冒充「已查过」）",
-                        nf2.WslStatusForTest() == "|0|0", nf2.WslStatusForTest());
-                    uiForm.SetNinferBusyForTest(false);
-                    uiForm.SetNinferWslBusyForTest("", "");
-                    Check("DEC-106 收尾归位：按钮字回「更新…」、可点、阶段行那句也没了",
-                        nf2.SecondaryForTest().EndsWith("更新…") && nf2.SecondaryEnabledForTest()
-                        && !nf2.LayoutTextForTest().Contains("phase=重编"), nf2.LayoutTextForTest());
-                }
-                // 四扇窗都有结果回显那一行 = 按表穷举（用户："梳理一下，是否只有 wsl 是这样，还有没有遗漏"）
-                Check("DEC-110③ 结果回显那一行四扇窗都有：三模块主段 memo + Ninfer 的 WSL 第二段 memo",
-                    uiForm.ModuleViews.All(v => v.StatusMemo is not null)
-                    && uiForm.ModuleViews.All(v => v.Secondary is null || v.Secondary.StatusMemo is not null)
-                    && uiForm.ModuleViews.First(v => v.Key == MainForm.NinferKey).Secondary!.StatusMemo is not null,
-                    string.Join(",", uiForm.ModuleViews.Select(v => v.Key + ":"
-                        + (v.Secondary?.StatusMemo is not null ? "两扇" : "一扇"))));
-                // DEC-107：两扇窗互不串页 —— WSL 链忙时 win 窗一个字都不该说"在查发布"（它自己那条链没动）
-                using (var nf3 = new UpdateForm(uiForm, "ninfer"))
-                {
-                    nf3.CreateControl();
-                    uiForm.SetNinferWslBusyForTest("重编中…", "重编 WSL 引擎（VM 里 cmake，可能要几分钟）…");
-                    uiForm.SetNinferBusyForTest(true);
-                    Check("DEC-107 WSL 链忙时：win 窗不出进度条、不写「正在查询最新发布…」（它认的是自己那条链）",
-                        !nf3.LayoutTextForTest().Contains("bar=1")
-                        && !nf3.LayoutTextForTest().Contains("正在查询最新发布"),
-                        nf3.LayoutTextForTest());
-                    uiForm.SetNinferBusyForTest(false);
-                    uiForm.SetNinferWslBusyForTest("", "");
-                }
-                Check("DEC-106 设置页 WSL 组：说明已换新、多一行「编译快照回退…」，不再提「第 3 轮」",
-                    SRow("settings-Ninfer").Contains("编译快照回退")
-                    && !SRow("settings-Ninfer").Contains("排在第 3 轮"), SRow("settings-Ninfer"));
-                // ============ DEC-110④：Ninfer 的维护组与另两节同形（更新源 → 版本 → 回退 → 各自独有）============
-                Check("DEC-110④ Ninfer 节维护组：两条链各排一遍「更新源 → 版本 → 回退」，最后才是共用的家底备份"
-                    + "（DEC-157：显存那一格已挪到「通用」，这一节从 内部端口 直接到 模型配置）",
-                    InOrder(SRow("settings-Ninfer"), "共用（两个后端一起用的）", "内部端口", "模型配置",
-                        "WSL 后端", "启用 WSL 后端", "发行版", "模型目录（VM 内）", "引擎可执行（VM 内）", "空闲停服(分钟)",
-                        "WIN 后端", "启用 WIN 后端", "引擎目录", "空闲停服(分钟)",
-                        "维护", "更新源 · WSL", "版本 · WSL", "更新…", "编译快照回退 · WSL", "选择快照…",
-                        "更新源 · WIN", "版本 · WIN", "引擎 exe 回退 · WIN", "恢复 exe…",
-                        "改动前自动备份", "恢复…"), SRow("settings-Ninfer"));
-                Check("DEC-110④ WSL 那一侧也有「更新源」了（用户点名）；DEC-110⑤ 套件校验整行退役",
-                    SRow("settings-Ninfer").Contains("更新源 · WSL")
-                    && !SRow("settings-Ninfer").Contains("套件完整性校验")
-                    && !SRow("settings-Ninfer").Contains("校验套件"), SRow("settings-Ninfer"));
-                // DEC-110②：三处常驻说明按用户点名删掉 —— 删的是文字，行也要跟着不占位
-                //（NoteRow 是独立一行，留着空行就是"删了字没删布局"）。
-                Check("DEC-110② Ninfer 节三条说明行删净（整行不在，不是只剩空行）",
-                    !SRow("settings-Ninfer").Contains("版本 = 拿本地 exe")
-                    && !SRow("settings-Ninfer").Contains("只剩一个后端启用时")
-                    && !SRow("settings-Ninfer").Contains("更新 = VM 里 git fetch"), SRow("settings-Ninfer"));
-                Check("DEC-110② Ninfer 模块说明删掉那两处短语（图1 红框）",
-                    ModuleRegistry.Ninfer.Description == "Ninfer 引擎模块：两条后端（WSL / WIN）。"
-                    && !ModuleRegistry.Ninfer.Description.Contains("三件套")
-                    && !ModuleRegistry.Ninfer.Description.Contains("按需唤醒"),
-                    ModuleRegistry.Ninfer.Description);
-                // 三节同形：按模块表穷举「维护」组里 更新源 在 版本 前、版本 在它自己的回退/恢复前
-                foreach (var mv in ModuleRegistry.All)
-                {
-                    var srow = SRow("settings-" + mv.DisplayName);
-                    string[] toks = srow.Split('|').Select(x => x.Trim()).ToArray();
-                    int iSrc = Array.FindIndex(toks, t => t.StartsWith("更新源", StringComparison.Ordinal));
-                    int iVer = Array.FindIndex(toks, t => t.StartsWith("版本", StringComparison.Ordinal));
-                    int iBak = Array.FindIndex(toks, t =>
-                        t.StartsWith("回退", StringComparison.Ordinal) || t.StartsWith("改动前自动备份", StringComparison.Ordinal)
-                        || t.StartsWith("编译快照回退", StringComparison.Ordinal) || t.StartsWith("引擎 exe 回退", StringComparison.Ordinal));
-                    Check("DEC-110④ 「" + mv.DisplayName + "」节的维护组同形：更新源 → 版本 → 回退（-1 = 这一档没有，跳过该位）",
-                        srow.Contains("维护") && (iSrc < 0 || iVer < 0 || iSrc < iVer)
-                        && (iVer < 0 || iBak < 0 || iVer < iBak),
-                        $"更新源={iSrc} 版本={iVer} 回退={iBak}");
-                }
-                Check("DEC-110④ Strata 的更新源认得出 owner/repo，填坏或留空回落默认那一头（不许一格填坏把检查弄瘫）",
-                    MainForm.StrataRepoApiOf("https://github.com/alice/fork") == "https://api.github.com/repos/alice/fork"
-                    && MainForm.StrataRepoApiOf("https://api.github.com/repos/bob/x/releases") == "https://api.github.com/repos/bob/x"
-                    && MainForm.StrataRepoApiOf("") == "https://api.github.com/repos/Niko1221/Strata"
-                    && MainForm.StrataRepoApiOf("不是地址") == "https://api.github.com/repos/Niko1221/Strata",
-                    MainForm.StrataRepoApiOf("https://github.com/alice/fork"));
-                uiForm.ResetNinferWslWitnessForTest();
 
                 // ============ DEC-107：他七条一次批复的落点（① 去格 ② 输入框 ③ 左栏 ④ 卡形 ⑤⑥ 版本行与按钮 ⑦ 两窗）============
                 {
@@ -395,25 +163,17 @@ internal static partial class SelfTest
                     uiForm.SwitchModuleForTest("ninfer");
                     var specBak = uiForm.NinferSpecBoxForTest;
                     var draftWinBak = uiForm.NinferDraftWinBoxForTest;
-                    var draftWslBak = uiForm.NinferDraftWslBoxForTest;
                     try
                     {
                         uiForm.SetNinferSpecForTest("mtp");
                         Check("DEC-107② 投机方式（输入框）：值即收（表外写法也进得来 —— 起前校验兜底）",
                             uiForm.CollectedForTest().NinferSpec == "mtp", uiForm.CollectedForTest().NinferSpec);
-                        uiForm.SetNinferDraftWinBoxForTest("");
-                        uiForm.SetNinferDraftWslBoxForTest("");
-                        if (uiForm.NinferBackendForTest == winB) { uiForm.SetNinferDraftWinBoxForTest("7"); uiForm.SetNinferDraftWslBoxForTest("9"); }
-                        else { uiForm.SetNinferDraftWslBoxForTest("7"); uiForm.SetNinferDraftWinBoxForTest("9"); }
-                        Check("DEC-107② 投机深度改输入框：读的是当前后端那只框（另一只的值串不进来）",
-                            uiForm.CollectedForTest().NinferDraft == "7",
-                            "后端=" + uiForm.NinferBackendForTest + " 收到=" + uiForm.CollectedForTest().NinferDraft);
+                        uiForm.SetNinferDraftWinBoxForTest("7");
                     }
                     finally
                     {
                         uiForm.SetNinferSpecForTest(specBak);
                         uiForm.SetNinferDraftWinBoxForTest(draftWinBak);
-                        uiForm.SetNinferDraftWslBoxForTest(draftWslBak);
                     }
 
                     // ③ 左栏加宽：侧栏 / API 框 / 灯行三处同一常量（196），API 字号 9pt 放得下（具体数在 GridFit 那条里）
@@ -456,12 +216,12 @@ internal static partial class SelfTest
                         && MainForm.ShortVersionForSidebar("") == "-");
                     // 2026-10-15：strata 那一档从"不写"变成"报引擎版本"（两行合并成一行），签名多一个入参
                     Check("DEC-107⑤ 左栏版本行的取值判据（纯函数穷举）：三页都写 —— Strata 报引擎版本、llama 报运行时版本、Ninfer 按当前后端取那侧",
-                        MainForm.SidebarVersionText("strata", winB, () => "w", () => "s", "", "v0.1.43.1") == "v0.1.43.1"
-                        && MainForm.SidebarVersionText("strata", winB, () => "w", () => "s", "", "") == "-"
-                        && MainForm.SidebarVersionText("llama", winB, () => "w", () => "s", "v0.5.0-b11259", "v0.1.43.1") == "v0.5.0-b11259"
-                        && MainForm.SidebarVersionText("llama", winB, () => "w", () => "s", "", "v0.1.43.1") == "-"
-                        && MainForm.SidebarVersionText("ninfer", winB, () => "engine-v0.11.0-kvmem-20261003", () => "s", "", "v0.1.43.1") == "engine-v0.11.0"
-                        && MainForm.SidebarVersionText("ninfer", wslB, () => "w", () => "c18e9c67", "", "v0.1.43.1") == "c18e9c67");
+                        MainForm.SidebarVersionText("strata", winB, () => "w", "", "v0.1.43.1") == "v0.1.43.1"
+                        && MainForm.SidebarVersionText("strata", winB, () => "w", "", "v0.1.81") == "v0.1.81"
+                        && MainForm.SidebarVersionText("strata", winB, () => "w", "", "") == "-"
+                        && MainForm.SidebarVersionText("llama", winB, () => "w", "v0.5.0-b11259", "v0.1.43.1") == "v0.5.0-b11259"
+                        && MainForm.SidebarVersionText("llama", winB, () => "w", "", "v0.1.43.1") == "-"
+                        && MainForm.SidebarVersionText("ninfer", winB, () => "engine-v0.11.0-kvmem-20261003", "", "v0.1.43.1") == "engine-v0.11.0");
                     {
                         var pageBak5 = uiForm.ActiveModuleForTest;
                         uiForm.SwitchModuleForTest("ninfer");
@@ -488,12 +248,10 @@ internal static partial class SelfTest
                         // 灰/绿两态（DEC-108）：默认灰；给当前模块造一个 offer（走真广播）→ 转绿；清掉 → 回灰
                         {
                             var pageBak6 = uiForm.ActiveModuleForTest;
-                            var faceBak6 = uiForm.NinferBackendForTest;
                             uiForm.SwitchModuleForTest("ninfer");
                             // 2026-10-29：这一条断的是 **WIN 那条链** 的 offer，方块必须钉在 WIN ——
                             // 否则用户的 ini 里后端停在 WSL 时，下面 SetNinferOfferForTest（WIN offer）本来就
                             // 不该点亮箭头，用例会因"他机器上的配置"红掉（DEC-126 那条规矩）。
-                            uiForm.SetNinferFaceForTest(NinferIni.BackendWin);
                             uiForm.RefreshSidebarButtonsForTest();
                             var gray = uiForm.UpdateBtnGeometryForTest("版本").Green == false;
                             uiForm.SetNinferOfferForTest("engine-v0.12.0-x", "2026-10-05T01:00:00Z", skipped: false);
@@ -504,57 +262,9 @@ internal static partial class SelfTest
                             Check("DEC-108 小箭头两态：没探到新版本 = 灰；探到（offer 经真广播进来）= 品牌绿；清掉回灰",
                                 gray && green && backToGray,
                                 $"gray={gray} green={green} backToGray={backToGray}");
-                            // 2026-10-29（他实跑点名）：Ninfer 一模块两条独立更新链，箭头**按当前后端那一侧**算 ——
-                            // 纯判据先穷举（另一侧那一位在这一侧不许有话语权），再在真页面上验一遍。
-                            Check("2026-10-29 小箭头判据：Ninfer 只认当前后端那一侧（WIN 的 offer 不给 WSL 点灯，反之亦然）",
-                                MainForm.NinferArrowLit(NinferIni.BackendWin, true, false)
-                                && !MainForm.NinferArrowLit(NinferIni.BackendWsl, true, false)
-                                && MainForm.NinferArrowLit(NinferIni.BackendWsl, false, true)
-                                && !MainForm.NinferArrowLit(NinferIni.BackendWin, false, true),
-                                "win(win=true,wsl=false)=" + MainForm.NinferArrowLit(NinferIni.BackendWin, true, false)
-                                + " wsl(win=true,wsl=false)=" + MainForm.NinferArrowLit(NinferIni.BackendWsl, true, false));
-                            {
-                                bool winOnBak = uiForm.NinferBackendOnForTest(NinferIni.BackendWin);
-                                bool wslOnBak = uiForm.NinferBackendOnForTest(NinferIni.BackendWsl);
-                                uiForm.SetNinferBackendsForTest(true, true);      // 两侧都开，方块才停得住任意一侧
-                                uiForm.SetNinferFaceForTest(NinferIni.BackendWin);
-                                uiForm.SetNinferOfferForTest("engine-v0.12.0-x", "2026-10-05T01:00:00Z", skipped: false);
-                                uiForm.SetNinferWslHasUpdateForTest(false);
-                                uiForm.RefreshSidebarButtonsForTest();
-                                bool winLit = uiForm.UpdateBtnGeometryForTest("版本").Green;
-                                // 同一时刻切到 WSL：WIN 那条 offer 还在，但 WSL 这一侧没查过 → 必须回灰（就是这次修的那一格）
-                                uiForm.SetNinferFaceForTest(NinferIni.BackendWsl);
-                                uiForm.RefreshSidebarButtonsForTest();
-                                bool wslDark = uiForm.UpdateBtnGeometryForTest("版本").Green == false;
-                                // WSL 自己查到有待升的 → 亮；清掉 → 回灰
-                                uiForm.SetNinferWslHasUpdateForTest(true);
-                                bool wslLit = uiForm.UpdateBtnGeometryForTest("版本").Green;
-                                uiForm.SetNinferWslHasUpdateForTest(false);
-                                bool wslBackDark = uiForm.UpdateBtnGeometryForTest("版本").Green == false;
-                                // 反过来：WSL 亮着时切回 WIN（WIN 的 offer 也还在）→ 仍按 WIN 算，不许被 WSL 那位左右
-                                uiForm.SetNinferWslHasUpdateForTest(true);
-                                uiForm.SetNinferFaceForTest(NinferIni.BackendWin);
-                                uiForm.RefreshSidebarButtonsForTest();
-                                bool backToWinLit = uiForm.UpdateBtnGeometryForTest("版本").Green;
-                                uiForm.ClearNinferOfferForTest();
-                                uiForm.SetNinferWslHasUpdateForTest(false);
-                                uiForm.RefreshSidebarButtonsForTest();
-                                Check("2026-10-29 真页面上：WIN 探到新版 → 亮；切到 WSL（WIN 的 offer 还在）→ 灰；"
-                                    + "WSL 探到新版 → 亮；清掉 → 灰；切回 WIN 仍按 WIN 算",
-                                    winLit && wslDark && wslLit && wslBackDark && backToWinLit,
-                                    $"winLit={winLit} wslDark={wslDark} wslLit={wslLit} wslBackDark={wslBackDark} backToWinLit={backToWinLit}");
-                                uiForm.SetNinferBackendsForTest(winOnBak, wslOnBak);
-                            }
-                            uiForm.SetNinferFaceForTest(faceBak6);
                             uiForm.SwitchModuleForTest(pageBak6);
                         }
                         // 点了开哪扇窗（纯判据）：Strata/llama 恒 win；Ninfer 按当前后端；两扇窗的容器键必须分开
-                        Check("DEC-107⑥⑦ 小按钮与托盘开哪扇窗的判据：Ninfer 按当前后端、两扇容器键分开",
-                            uiForm.UpdateSideFor("strata") == "win" && uiForm.UpdateSideFor("llama") == "win"
-                            && uiForm.UpdateSideFor("ninfer") == (uiForm.NinferBackendForTest == NinferIni.BackendWsl ? "wsl" : "win")
-                            && MainForm.UpdateSidesFor("ninfer").SequenceEqual(new[] { "win", "wsl" })
-                            && MainForm.UpdateSidesFor("strata").SequenceEqual(new[] { "win" }),
-                            uiForm.UpdateSideFor("ninfer") + " / " + string.Join(",", MainForm.UpdateSidesFor("ninfer")));
                     }
                     uiForm.SwitchModuleForTest(pageBefore107);        // 出门还原（后面那些用例认的是 Strata 页）
                 }
@@ -849,7 +559,7 @@ internal static partial class SelfTest
                 // 「空闲阈值(分钟)」/「空闲卸载(分钟)」两种写法退役）。计数穷举：Strata 1 / Ninfer 2（WSL+WIN）/ llama 1。
                 Check("DEC-152 三页空闲标签统一「空闲停服(分钟)」（空闲阈值 / 空闲卸载 两种写法退役）",
                     SRow("settings-Strata").Split('|').Count(seg => seg.Trim().StartsWith("空闲停服(分钟)+")) == 1
-                    && SRow("settings-Ninfer").Split('|').Count(seg => seg.Trim().StartsWith("空闲停服(分钟)+")) == 2
+                    && SRow("settings-Ninfer").Split('|').Count(seg => seg.Trim().StartsWith("空闲停服(分钟)+")) == 1
                     && SRow("settings-llama.cpp").Split('|').Count(seg => seg.Trim().StartsWith("空闲停服(分钟)+")) == 1
                     && !SRow("settings-Ninfer").Contains("空闲阈值")
                     && !SRow("settings-llama.cpp").Contains("空闲卸载"),

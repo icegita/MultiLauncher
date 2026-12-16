@@ -24,16 +24,6 @@ namespace MultiLauncher;
 // 表里每个成员都属于哪一格，见成员声明处的注释；自检的界面排布用例（PortSlot/ReasoningSlot/adv-backend/
 // GridFit/DropWidths）都从这张表取值，所以"界面没变"是可断言的，不是肉眼看的。
 
-/// <summary>更新窗里 WSL 那扇的所有事（DEC-097③ 起是"第二段"，DEC-107 起是**独立的一扇窗**）。
-/// 摆位仍守弹窗族那条硬口径：一行、值落在值列、按钮恒最右一枚。
-/// <c>OnWindowOpened</c> = 开窗时顺手做一次该做的读取（Ninfer 的 WSL 版本 = 只在启用那一侧且没缓存时才进 VM）。
-/// <c>ButtonText</c>（DEC-106）：那枚按钮的字态（WSL 链忙时读"检查中…/重编中…"）；null = 恒读 <c>ActionLabel</c>。
-/// <c>Busy</c>（DEC-107）：这一扇窗自己那条链在不在忙（决定它的阶段行出不出面；与模块级 UpdateBusy 不是一回事）。</summary>
-internal sealed record UpdateSection(
-    string Title, Func<string> Version, string ActionLabel, Action OnAction, Action OnWindowOpened,
-    Func<string>? ButtonText = null, Func<bool>? Busy = null,
-    Func<(string Memo, Color Color)>? StatusMemo = null);
-
 public partial class MainForm
 {
     /// 模块键（与 ModelEntry.Backend / ModuleRegistry 的 Key 同值）：想拿"某一模块"的东西就用它，别再写字面量
@@ -157,10 +147,7 @@ public partial class MainForm
         /// 这一版有没有新版本 / 是不是被跳过的那一版（更新窗第二、三行的数据源）
         public required Func<UpdateOffer> Offer { get; init; }
         /// <summary>左栏「版本」行那枚小箭头的亮/灰（DEC-108，2026-10-29 修正口径）：**当前模块当前这一侧**探没探到新版本。
-        /// 单链模块 = 自己那条 offer（`Offer().Show`）；**Ninfer 必须按后端方块停的那一侧算** ——
-        /// 它一个模块两条互不相干的更新链（WIN 换 exe / WSL 里重编），拿 WIN 那条的 offer 当判据，
-        /// 就会出现"WIN 探到新版、切到 WSL 箭头还亮着"，而这枚箭头点下去开的正是当前那一侧的窗。
-        /// 另立一格而不再复用 `Offer()`：`Offer()` 还被 WIN 那扇更新窗与设置页读，不能被当前后端带着走。</summary>
+        /// 单链模块 = 自己那条 offer（`Offer().Show`）；2026-12-16 起 Ninfer 也只有 WIN 一条链，同此口径。</summary>
         public required Func<bool> UpdateArrowLit { get; init; }
         /// 更新窗第二行那句状态话与它的颜色（"检查中 / 已是最新 / 检查失败"…）
         public required Func<(string Memo, Color Color)> StatusMemo { get; init; }
@@ -180,12 +167,6 @@ public partial class MainForm
         /// <summary>DEC-097③：一个模块在一个更新窗里**不止一段**时，第一段要给自己起个标题
         /// （Ninfer = WIN 后端那一支链），否则它与下面那段分不清。单段模块给 null = 仍旧只写模块名。</summary>
         public string? PrimarySectionTitle { get; init; }
-        /// <summary>DEC-097③：更新窗下面那一段 = 标题 + 一行版本 + 最右一枚按钮。
-        /// null = 这一模块只有一段（Strata / llama 走的就是这条，窗的形状一字不变）。
-        /// 为什么给 Ninfer 两段：它一个模块两个后端、两条更新链（WIN = 换 exe，WSL = VM 里重编），
-        /// 用户口径「托盘右键那个更新弹窗应该有 WSL 与 WIN 两个版本的信息」—— 仍是一个模块一个窗，不拆窗。</summary>
-        public UpdateSection? Secondary { get; init; }
-
         // —— 壳网关（路由模式就是它实现出来的）——
         /// 挂上 = 本模块走壳网关（今天只有 Strata）；null = 路由由引擎自己实现（llama.cpp 的 --models-preset）
         public GatewayHooks? Gateway { get; init; }
@@ -200,7 +181,7 @@ public partial class MainForm
         /// 卡2 从此三页同形（两行四格 + 右侧两枚按钮位）；「附加参数」Ninfer 也给了（DEC-107 他批复，
         /// 取代 DEC-083 第 6 条"不给"—— 起前护栏照旧判**实际命令行**，附加参数进不了护栏的盲区）。
         public required bool WebButtonShown { get; init; }
-        /// 卡1 左侧那枚叠放方块（WSL / WIN 轮换）。null = 这一页没有后端切换
+        /// 卡1 左侧那枚叠放方块（后端切换）。2026-12-16 起 Ninfer 单后端，三页都为 null。
         public Control? BackendBox { get; init; }
         /// 卡1 三格的宽度口径（测量函数由摆位那侧喂进来；Ninfer 那档 = DEC-088/089 定稿的 59 / 89 / 108 逻辑）
         public required Func<Card1Metrics, (int PortW, int ReasonW, int HostFloor)> Card1Widths { get; init; }
@@ -222,7 +203,6 @@ public partial class MainForm
         string IUpdatePane.Key => Key;
         string IUpdatePane.DisplayName => DisplayName;
         string? IUpdatePane.PrimarySectionTitle => PrimarySectionTitle;
-        UpdateSection? IUpdatePane.Secondary => Secondary;
         UpdateOffer IUpdatePane.Offer() => Offer();
         (string Memo, Color Color) IUpdatePane.StatusMemo() => StatusMemo();
         bool IUpdatePane.UpdateBusy() => UpdateBusy();
@@ -502,7 +482,7 @@ public partial class MainForm
         ReasonSlotLabel = "ninfer",
         ReasonFitSample = "minimal",                  // 两张取值表里最长的那一档（WIN 有 minimal/default）
 
-        Models = () => _ninferModels.Where(m => m.NinferBackend == ActiveNinferBackend(_config.Current)).ToList(),
+        Models = () => _ninferModels.ToList(),
         TagOf = s => s.NinferModel,
         SetTag = (s, tag) => s.NinferModel = tag,
 
@@ -543,9 +523,7 @@ public partial class MainForm
             // DEC-157（他批的第 6 条）：阈值跟**真起来那一侧**走 —— 原来读的是界面那枚方块，
             // 而「走段」（DEC-157 第 4 条）之后跑的那一侧与方块可以不是同一枚（方块也会跟着切，但网关这一档
             // 在跟着切之前与停服判定上都该认实际那一件），拿另一侧的数判这一侧的空闲 = 他调好的阈值不生效。
-            IdleTimeout: () => TimeSpan.FromMinutes(NinferIdleMinutes(_config.Current,
-                _ninferProcess is { HasExited: false } && _ninferRunningBackend.Length > 0
-                    ? _ninferRunningBackend : ActiveNinferBackend(_config.Current))),
+            IdleTimeout: () => TimeSpan.FromMinutes(NinferIdleMinutes(_config.Current, ActiveBackend)),
             UpstreamPort: NinferInternalPortValue,
             Prepare: FixNinferInternalPort,
             Models: AllNinferModels,                  // /v1/models 列全三件（不按当前后端过滤，DEC-083）
@@ -592,16 +570,6 @@ public partial class MainForm
         SkipOffer = NinferSkip,
         UnskipOffer = NinferUnskip,
         RequestCancelUpdate = RequestCancelNinferUpdate,
-        // DEC-097③：一个模块两条链 → 曾做成"一个窗两段"；DEC-107 按用户批复（"之前说好是 2 个模块分开做，
-        // 各自的弹窗"）改回**一后端一窗**（设计稿支点 F 原本的写法）：WIN 走上面那套三行窗（主段标题
-        // 「WIN 后端」），WSL 走自己的小窗（一节 = 一行版本 + 一枚按钮）。段名沿用设置页 Ninfer 节那两个组标题。
-        // DEC-106：WSL 那条链按钮字态跟着忙态走（更新… / 检查中… / 重编中…）；回退入口住设置页 WSL 组。
-        // DEC-110③：再加一条 StatusMemo —— 另三扇窗（Strata / llama / Ninfer-WIN）都有结果回显那一行，
-        // WSL 这扇以前只有日志 + toast（用户抓的"已是最新只出现在日志区"）。
-        PrimarySectionTitle = "WIN 后端",
-        Secondary = new UpdateSection("WSL 后端", NinferWslVersionForSettings, "更新…",
-            NinferWslUpdateFlow, () => EnsureNinferWslVersionProbed(), NinferWslButtonText,
-            () => _ninferWslPhase.Length > 0, NinferWslStatusMemo),
 
         ToggleService = ToggleNinferService,
         PollStats = () => { _ = PollNinferStats(); },
@@ -610,7 +578,7 @@ public partial class MainForm
         ConfigTarget = NinferConfigTarget,
         SaveSectionEdits = () => { var st = SaveNinferSectionEdits(out var d); return (st, d); },
         PendingEdits = () => { var s = CollectSettings(); return s.NinferModel.Length == 0 ? 0
-            : NinferSectionEdits(s, NinferBackendOf(s, s.NinferModel.Trim()), _ninferEffective).Count; },
+            : NinferSectionEdits(s, ActiveBackend, _ninferEffective).Count; },
 
         // DEC-107：卡1 右侧「监听端口｜思考深度」两格改用**另两页一字不差的那两条算式**（他批复：
         // "右侧端口/思考深度部分与其他2页也要完全一致,可以压缩监听地址输入框的宽度"）——
@@ -618,7 +586,6 @@ public partial class MainForm
         // 窗口收到最小时地址格只保证 "192.168.1.9" 这类 11 字符 IP 放得下；窗口正常大小时它拿余量（≈136+ 逻辑）。
         // 自检钉两条：端口/思考深度宽与 Strata 页相等（跨页等宽），地址格在最小窗下不裁卡片。
         ModeBarShown = false, WebButtonShown = false,
-        BackendBox = _backendToggle,
         // 端口 59 / 思考深度 89 / 地址下限 96 那一档（DEC-088/089 拍、DEC-096 收进这一行；地址下限是 DEC-089
         // 给方块让路时压下来的）。DEC-182 甲：思考深度这一档同样吃 `ReasonCutLogical`，三页一起扣才守得住同宽。
         Card1Widths = static m => ((int)Math.Round(m.BoxW("00000") * 1.1), m.BoxW("255.255.255.255") - m.S(ModuleView.ReasonCutLogical), m.S(96)),
@@ -926,8 +893,7 @@ public partial class MainForm
         Tip.Set(_txtContext, "Ninfer 侧 = 这一段 args 里的 --max-context；改了写进那一段（留空 = 摘掉这枚旗标）");
         Tip.Set(_cboKvNinfer, "Ninfer 侧 = 这一段 args 里的 --kv-dtype；swift 件不能配行粒度那几档（起前会拦）");
         Tip.Set(_txtPortNinfer, "公开端口（本族默认 8068）：客户端连的就是它。改这里 = 所有客户端配置都要跟着改，所以改值会先弹一次确认");
-        Tip.Set(_cboNinferReasoning, "思考深度（--default-reasoning-effort）：取值表按后端给；WSL 那代只有 low / medium / xhigh，" +
-                                     "空白 = 写字面上不写（这一代空白档另有 --no-thinking 那条路，见说明）");
+        Tip.Set(_cboNinferReasoning, "思考深度（--default-reasoning-effort）：留空 = 不写这枚旗标 = 用引擎默认");
         Tip.Set(_txtExtra, "原样追加到 ninfer 起服务命令行末尾（按空白切分），用于壳未提供的旗标；留空即不追加、不写进段里的 args");
         RefreshNinferTips();
     }

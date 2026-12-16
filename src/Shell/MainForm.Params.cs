@@ -38,11 +38,7 @@ public partial class MainForm
         // Ninfer 侧写段前也过一遍数值判据（口径同上面 llama 那一条：那行 args 是引擎直接读的，写坏了服务起不来）
         if (onNinfer && _config.Current.NinferModel.Length > 0)
         {
-            // DEC-136（C-6）：这一族以前用**界面上那枚方块**选校验集合，而写段那一步（SaveNinferSectionEdits）
-            // 用的是**段里写的 backend**（NinferBackendOf）= 两个家。方块切到 WIN、选中的段还是 WSL 那一件时：
-            // 该校验的（pending-timeout-ms / 状态槽数 / 视觉…）一条没判，不该判的（主机缓存 / 分块预填充）反倒拦人。
-            // 口径：段里写的 backend 说了算（与写段、扫描同一句）。
-            var ninferBackend = NinferBackendOf(_config.Current, _config.Current.NinferModel);
+            var ninferBackend = ActiveBackend;
             foreach (var f in UiFlagsFor(ninferBackend))
             {
                 var ninferProblem = NinferIni.ValueProblem(f, NinferUiValue(f, _config.Current, ninferBackend), ninferBackend);
@@ -212,13 +208,7 @@ public partial class MainForm
         new(nameof(Settings.NinferTopP), "top-p", ParamHome.NinferSection, s => s.NinferTopP, (s, v) => s.NinferTopP = v),
         new(nameof(Settings.NinferTopK), "top-k", ParamHome.NinferSection, s => s.NinferTopK, (s, v) => s.NinferTopK = v),
         new(nameof(Settings.NinferPresence), "presence-penalty", ParamHome.NinferSection, s => s.NinferPresence, (s, v) => s.NinferPresence = v),
-        new(nameof(Settings.NinferConcurrency), "并发数", ParamHome.NinferSection, s => s.NinferConcurrency, (s, v) => s.NinferConcurrency = v),
-        new(nameof(Settings.NinferSlots), "状态槽数", ParamHome.NinferSection, s => s.NinferSlots, (s, v) => s.NinferSlots = v),
-        new(nameof(Settings.NinferPending), "排队上限", ParamHome.NinferSection, s => s.NinferPending, (s, v) => s.NinferPending = v),
-        new(nameof(Settings.NinferPendingSec), "排队超时（秒）", ParamHome.NinferSection, s => s.NinferPendingSec, (s, v) => s.NinferPendingSec = v),
         new(nameof(Settings.NinferLmHead), "草稿头模式", ParamHome.NinferSection, s => Bool01(s.NinferLmHead), (s, v) => s.NinferLmHead = v == "1", Show: BoolWord),
-        new(nameof(Settings.NinferVision), "视觉", ParamHome.NinferSection, s => Bool01(s.NinferVision), (s, v) => s.NinferVision = v == "1", Show: BoolWord),
-        new(nameof(Settings.NinferPreserve), "保留思考", ParamHome.NinferSection, s => Bool01(s.NinferPreserve), (s, v) => s.NinferPreserve = v == "1", Show: BoolWord),
         // —— 不是"参数改动"的四格（脏判定仍认，落盘不冻结）——
         new(nameof(Settings.Model), "模型选中", ParamHome.Launcher, s => s.Model, (s, v) => s.Model = v, Freeze: false),
         new(nameof(Settings.LlamaModel), "llama 段选中", ParamHome.LlamaSection, s => s.LlamaModel, (s, v) => s.LlamaModel = v, Freeze: false),

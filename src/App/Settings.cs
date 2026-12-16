@@ -93,57 +93,39 @@ public class Settings
     // 至少启用一个（设置窗保存时拦 + 启动时兜底，见 ModuleRegistry）。
     public bool EnableStrata { get; set; } = true;           // Strata 模块
     public bool EnableLlama { get; set; } = true;            // llama.cpp 模块
-    public bool EnableNinfer { get; set; } = true;           // Ninfer 模块（DEC-096：第三个模块；两个后端各一枚开关，见下面那两行）
+    public bool EnableNinfer { get; set; } = true;           // Ninfer 模块（DEC-096：第三个模块；2026-12-16 起单后端 WIN，无后端开关）
     public string ActiveModule { get; set; } = "strata";     // B 段：主区上次激活的模块页（strata / llama / ninfer）
     // 左栏「模块状态」的折叠态（2026-10-15 他点名：折叠态横排三个「灯 + 简称」、悬浮出完整状态；
     // 并明确"记住上次"）—— 所以它落 [Current]，点一次折叠按钮就落一次盘（不是参数格，不进「保存」那套）。
     public bool LightsCollapsed { get; set; } = false;       // false = 展开（默认，与加折叠之前的界面一致）
 
-    // ================= Ninfer（DEC-096）=================
+    // ================= Ninfer（DEC-096；2026-12-16 起单后端 WIN，WSL 后端移除）=================
     // 「服务怎么跑」这一档归 [Current]；「这一件怎么起」那一批格子**不落 [Current]**
     //（家底 = exe 同目录那份 ninfer_models.ini 的对应段，见 NinferIni.cs；口径同 DEC-079 的 llama 侧）。
     public string NinferModel { get; set; } = "";            // 选中的段名 = 对外 model-id
-    public string NinferBackend { get; set; } = "win";       // 当前后端 = win / wsl（首启 WIN；DEC-087 形④ 那枚方块）
-    public bool NinferWinOn { get; set; } = true;            // 启用 WSL 之外的另一侧：WIN 后端（关掉 = 那一侧全隐身）
-    public bool NinferWslOn { get; set; } = false;           // WSL 后端默认关：开着每次启动都要 `wsl.exe find` = 会把 VM 拉起来，
-                                                             // 那是动他机器全局状态的副作用，所以由他到设置页亲手打开
     public string NinferPort { get; set; } = "8068";         // 公开端口（卡1 那格可编辑 = 壳网关听的口）。**不复用全局 Settings.Port**（DEC-083）
     public string NinferInternalPort { get; set; } = "";     // 引擎实际绑的内部口；留空 = 公开口 + 1（= 8069），且「实际占用也避让」
-    public string NinferIdleWin { get; set; } = "10";        // WIN 侧空闲停服（分钟）
-    public string NinferIdleWsl { get; set; } = "10";        // WSL 侧空闲停服（分钟）；两份各存（DEC-083：阈值按后端各一张）
+    public string NinferIdleWin { get; set; } = "10";        // 空闲停服（分钟）；2026-12-16 起 Ninfer 只有 WIN 一侧，阈值只此一份
     public string GpuWakeWaitSec { get; set; } = "300";      // DEC-157 起三模块共用：请求从公开口进来时等显存/等冷起的上限（秒；可配到 600，超时回 504）。旧键 NinferWakeWaitSec 由 ParseConfigLines 认一次
     public string GpuMutex { get; set; } = "queue";         // **跨模块**显存互斥处理（DEC-157 起 Strata / llama / Ninfer 三族同一档，旧键 NinferGpuMutex 认一次）：queue 排队等 / reject 直接报错（默认排队等，DEC-083 第 6 条；DEC-097② 起 off 档已退役，旧值由 GpuMutexMode 兜成 queue）
     public string NinferDir { get; set; } = @"D:\infer-engine\engine";  // WIN 侧引擎目录（ninfer-serve-89.exe 与 *.ninfer 件都在这）
-    public string NinferDistro { get; set; } = "Ubuntu-24.04";          // WSL 发行版名（wsl.exe -d 的那个）
-    public string NinferWslModelDir { get; set; } = "/home/user/models"; // WSL 内模型目录（find 扫它）
-    public string NinferWslBin { get; set; } = "/home/user/ninfer-4090-yarn/build/apps/ninfer-serve"; // WSL 内引擎可执行
     public string NinferUpdateUrl { get; set; } = "https://github.com/1314521gjy/ninfer-fusion-kvmem/releases";
                                                               // WIN 那条更新链的发布页（网页或 api 地址都吃，同 llama 那条）
-    public string NinferWslUpdateUrl { get; set; } = "";   // DEC-110④：默认留空 = 沿用那仓库自己的 origin（与 旧壳 的 `git fetch origin` 逐字一致，最稳）；填了才显式从那一头 fetch
-                                                              // DEC-110④：WSL 那条链的上游仓库（它不吃 releases——是进 VM 对本地 git 仓库取上游）。
-                                                              // 填了就**显式从这一头** fetch 对应分支；留空 = 沿用那仓库自己的 origin（旧行为）。分支照旧自动认。
-    public bool AutoStartNinfer { get; set; } = false;       // 打开启动器后自动启动 Ninfer（按当前后端）
+    public bool AutoStartNinfer { get; set; } = false;       // 打开启动器后自动启动 Ninfer
     public string NinferSkipVersion { get; set; } = "";      // 已跳过的远端版本（三条链各一份：Strata / llama / Ninfer）
 
     // —— DEC-097④：两侧的版本**查出来就固定**（旧行为 = 只在内存里，点过一次「更新…」才看得见）——
     // 存"版本 + 当时那支可执行的 sha256"这一对，而不是只存版本串：WIN 那侧本地算 sha 很便宜（读一次盘），
     // 所以能判"缓存还作不作数"——exe 被人换过 = 缓存失效，宁可报「未知构建」也不报一个过时的号。
-    // WSL 那侧的 sha 要进 VM 才算（那是要把虚拟机拉起来的副作用），所以它只在**主动探那一次**跟着更新。
     public string NinferWinVersion { get; set; } = "";       // 上次反查到的 WIN 侧版本 tag（空 = 从没查出来过）
     public string NinferWinVersionSha { get; set; } = "";    // 那次反查对应的本地 exe sha256（裸 hex，小写）
-    public string NinferWslVersion { get; set; } = "";       // WSL 侧版本 = VM 内那棵检出的 git describe
-    public string NinferWslVersionSha { get; set; } = "";    // 对应的 VM 内引擎可执行 sha256
 
     // —— Ninfer 高级区/卡2/卡1 的界面载体（家底都在 ninfer_models.ini 的那一段里，随 RetiredCurrentKeys 不落 [Current]）——
     public string NinferCtx { get; set; } = "";                  // --max-context
     public string NinferKvDtype { get; set; } = "";              // --kv-dtype
     public string NinferPool { get; set; } = "";                 // --kv-capacity（设备池）
     public string NinferHostKib { get; set; } = "";              // --host-kv-mib（主机缓存 MiB）
-    public string NinferConcurrency { get; set; } = "";          // --max-concurrency（只 WSL 给格）
     public string NinferPrefill { get; set; } = "";              // --prefill-chunk
-    public string NinferSlots { get; set; } = "";                // --device-state-slots（只 WSL）
-    public string NinferPending { get; set; } = "";              // --max-pending-requests（只 WSL）
-    public string NinferPendingSec { get; set; } = "";           // --pending-timeout-ms 的界面值（**按秒填**，传之前 ×1000；只 WSL）
     public string NinferSpec { get; set; } = "";                 // --spec（取值按后端各一张）
     public string NinferDraft { get; set; } = "";                // --draft-tokens
     public string NinferMaxTokens { get; set; } = "";            // --default-max-tokens
@@ -155,10 +137,8 @@ public class Settings
     public string NinferTopP { get; set; } = "";                 // --top-p
     public string NinferTopK { get; set; } = "";                 // --top-k
     public string NinferPresence { get; set; } = "";             // --presence-penalty
-    public string NinferEffort { get; set; } = "";               // --default-reasoning-effort / --no-thinking（空白 = WSL 侧写 --no-thinking）
+    public string NinferEffort { get; set; } = "";               // --default-reasoning-effort（空白 = 不写这枚旗标）
     public bool NinferLmHead { get; set; }                       // --lm-head-draft
-    public bool NinferVision { get; set; }                       // --vision
-    public bool NinferPreserve { get; set; }                     // --preserve-thinking
 
     public string LlamaCtx { get; set; } = "";               // llama 卡2「上下文」= ini 段的 ctx-size（DEC-079 起可编辑、住段里，不再落 [Current]）
     public string LlamaKv { get; set; } = "";                // llama 卡2「KV 精度」= cache-type-k / cache-type-v 的显示串「k / v」

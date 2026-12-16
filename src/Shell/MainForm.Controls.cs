@@ -106,7 +106,6 @@ public partial class MainForm
     readonly RoundedTextBox _txtPortNinfer = new();          // 「监听端口」= NinferPort（公开口；可编辑 + 失焦确认，DEC-089/091）
     readonly DarkSelect _cboNinferReasoning = new();         // 「思考深度」= --default-reasoning-effort / --no-thinking（取值按后端各一张）
     readonly DarkSelect _cboKvNinfer = new();                // 「KV 精度」= --kv-dtype（与 _cboKv / _cboKvLlama 同格互斥）
-    readonly StackedToggle _backendToggle = new() { Band = false };   // 卡1 左侧那枚方块（WSL / WIN 轮换）
     readonly Panel _advNinfer = new() { Dock = DockStyle.Top };
     // 这几档"选项按后端各一张"（DEC-086：WSL 没有 dflash2、WIN 的池只有三档），用同一只下拉换项表就好：
     // 段里写过的表外值由 SelectWithFallback 补成一项再选中，不静默丢（DEC-076 口径）。
@@ -124,25 +123,14 @@ public partial class MainForm
     readonly RoundedTextBox _txtNinferTopP = new();          // top-p
     readonly RoundedTextBox _txtNinferTopK = new();          // top-k
     readonly RoundedTextBox _txtNinferPresence = new();      // presence-penalty
-    readonly RoundedTextBox _txtNinferConcurrency = new();   // 并发数 --max-concurrency（只 WSL 给格；WIN 架构级硬拒 mc>1）
-    readonly RoundedTextBox _txtNinferSlots = new();         // 状态槽数 --device-state-slots（只 WSL）
-    readonly RoundedTextBox _txtNinferPending = new();       // 排队上限 --max-pending-requests（只 WSL）
-    readonly RoundedTextBox _txtNinferPendingSec = new();    // 排队超时（秒）--pending-timeout-ms（只 WSL；界面按秒填，传之前 ×1000）
-    // 同一格位两代各一只控件的三档（原型对照表：WSL 是文本框、WIN 是下拉档 —— WSL 那代是全驻留形状，
-    // 262144 / 3 / 1024 都不在 WIN 那几张档表里；互斥摆位与高级区的 shown 判据同一套路，值读口 = NinferPoolValue() 那三个）
-    readonly RoundedTextBox _txtNinferPoolWsl = new();       // 设备池 --kv-capacity（WSL 文本框）
-    readonly RoundedTextBox _txtNinferDraftWsl = new();      // 投机深度 --draft-tokens（WSL 文本框）
-    readonly RoundedTextBox _txtNinferPrefillWsl = new();    // 分块预填充 --prefill-chunk（WSL 文本框）
     readonly ToggleSwitch _swNinferLmHead = new();           // 草稿头模式 --lm-head-draft（与 llama.cpp 同名旗标语义相反，tooltip 点明）
-    readonly ToggleSwitch _swNinferVision = new();           // 视觉 --vision
-    readonly ToggleSwitch _swNinferPreserve = new();         // 保留思考 --preserve-thinking
 
 
     // 自检用的结构引用（DumpLayoutRows 按视觉顺序导出）
     Control? _sideCol;
     Control? _pageHead;
     Control? _cardStart;      // 卡1 于 DEC-074 撤、DEC-076 候选（原型）回归
-    Panel? _card1Row;         // DEC-182 甲：卡1 那一行 = 后端方块（独立一卡）+ 卡1，左右相邻不叠边
+    Panel? _card1Row;         // 卡1 那一行（2026-12-16 起后端方块已移除，这一层只包卡1）
     Control? _cardParams;
     Control? _cardModel;
     Control? _cardLog;
@@ -446,9 +434,6 @@ public partial class MainForm
                 // = 正常一次会话里 _ninferWslScanned 恒 false，界面上那句"VM 里没找到这个件"永不触发、
                 // 起服务前那条新增的 WSL 判据也永远只能放行。启动后台补这一次（它自己判模块与开关，没开立刻返回）；
                 // 测试态一次都不进 VM（DEC-097⑥ 那道按进程的闸）。
-                // BUG-086：静默启动（--tray）那一次**不许起 wsl.exe** —— 主路走 `\\wsl$\` 直读；那条不通就把
-                // wsl.exe 那趟压到窗口真到眼前（ShowMainWindow）再补。开机那一瞬的唯一黑框就出自这一条。
-                if (!VersionProbeDisabledForTest) RefreshNinferWslArtifacts(allowWslExe: !_startHidden);
                 // DEC-202：本程序自更新 —— 启动后台探一次（每进程一次；失败静默只进日志，启动期不打扰）。
                 // 闸门同理：自检 / 出图台一律不联网（那一位取决于上游今天发了什么，不该决定用例红绿）。
                 if (!AppUpdateProbeDisabledForTest) CheckAppUpdate(force: false);
