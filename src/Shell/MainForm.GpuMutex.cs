@@ -47,6 +47,9 @@ public partial class MainForm
         }
         if (NinferRunning)
             list.Add(new GpuHolder(NinferKey, "Ninfer 的引擎（" + _ninferRunningTag + "）"));
+        // Seppia（第四模块，2026-12-22）：一启动就把模型读进显存，从进程存活起就占位（不等就绪）
+        if (_seppiaProcess is { HasExited: false })
+            list.Add(new GpuHolder(SeppiaKey, "Seppia 的引擎（" + _seppiaRunningTag + "）"));
         return list;
     }
 

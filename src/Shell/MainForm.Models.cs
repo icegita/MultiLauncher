@@ -18,6 +18,7 @@ public sealed record ModelEntry(string Tag, string ConfigPath, string ModelName,
     public const string BackendStrata = "strata";
     public const string BackendLlama = "llama";
     public const string BackendNinfer = "ninfer";      // DEC-096：第三个模块（段名 = 对外 model-id）
+    public const string BackendSeppia = "seppia";      // 2026-12-22：第四个模块（外部引擎，单固定模型档）
 
     public string Backend { get; init; } = BackendStrata;
     public string SizeText { get; init; } = "";      // 如 "~22.6G"；算不出来就是空

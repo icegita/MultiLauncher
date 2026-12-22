@@ -266,8 +266,9 @@ internal static partial class SelfTest
                 }
                 // **needle 必须拆开拼**：整串写在这里会被自己扫到 = 必假红（BUG-066① 那条先例）
                 // 期望次数 = 数出来的真形状：4 处 FailNinfer 传参 + 1 处接缝 = 5；两处按 modal 决定弹不弹 = preflight 那一处 + FailNinfer 本体那一处
-                Check("DEC-159「起不来」的落点都表了态：FailNinfer 传 modal + preflight 与 FailNinfer 本体各按 modal 走（漏一处 = 远端又能弹出框）",
-                    CodeHits(", modal" + ");") is -1 or 3 && CodeHits("if (modal) Dialogs" + ".Message") is -1 or 2,
+                // 2026-12-22：第四模块 Seppia 照同一形状也有一处 FailSeppia 本体（+1 传参、+1 护栏）→ 传参 4 / 护栏 3。
+                Check("DEC-159「起不来」的落点都表了态：FailNinfer 传 modal + preflight 与 FailNinfer 本体各按 modal 走（漏一处 = 远端又能弹出框；Seppia 同形状 +1）",
+                    CodeHits(", modal" + ");") is -1 or 4 && CodeHits("if (modal) Dialogs" + ".Message") is -1 or 3,
                     $"传参 {CodeHits(", modal" + ");")} / 护栏 {CodeHits("if (modal) Dialogs" + ".Message")}");
                 Check("DEC-159 唤醒那一路把记下的原因原样 throw 出去（不是只回「引擎没能起来」），网关才有真句子回客户端",
                     CodeHits("NinferWakeFailureLine(started" + ".Why)") is -1 or 1,
@@ -556,6 +557,383 @@ internal static partial class SelfTest
                     && !NinferIni.IsRowGranularKv("k8v4") && !NinferIni.IsRowGranularKv("bf16"),
                     // nvfp4 上游那份禁忌文档没点名（只点了 fp8 / rk8v4 / int8）→ 不猜，留在表外 = 这条不拦
                     string.Join("/", NinferIni.RowGranularKv) + "｜nvfp4 判=" + NinferIni.IsRowGranularKv("nvfp4"));
+
+                // ============ ⑳ 2026-12-19：Ninfer 按模型段选引擎（旧环引擎 + 新主线引擎并存）============
+                // 七条判据（方案 §9）：老段缺省逐字不变 / main 段换目录与 exe 且不注环环境变量 /
+                // engine 不进命令行 / main 的 kv-capacity ≥ max-context / Legacy 与 Main 的护栏分派 /
+                // 非法 engine 被拒 / 版本行跟着段切。全部走真函数与真家底读侧，只在 data\tmp 的副本上动笔。
+                {
+                    var engRoot = MainForm.Scratch("selftest-ninfer-engine");
+                    try { Directory.CreateDirectory(engRoot); } catch { /* 建不出来下面会红，看得见 */ }
+                    var dirWin = Path.Combine(engRoot, "win");
+                    var dirMain = Path.Combine(engRoot, "main");
+                    var okDirs = true;
+                    try
+                    {
+                        Directory.CreateDirectory(dirWin);
+                        Directory.CreateDirectory(dirMain);
+                        File.WriteAllBytes(Path.Combine(dirWin, "ninfer-serve-89.exe"), new byte[] { 0x4d, 0x5a });
+                        File.WriteAllBytes(Path.Combine(dirMain, "ninfer-serve.exe"), new byte[] { 0x4d, 0x5a });
+                    }
+                    catch { okDirs = false; }
+                    Check("⑳-0 用例前提：两个引擎目录与替身 exe 都建出来了（建不出来 = 这一段整块没跑，看得见才算数）",
+                        okDirs, engRoot);
+
+                    // ① 老段缺省 engine：目录 / exe / 环境变量 / argv 与升级前一字不差
+                    var stEng = new Settings { NinferDir = dirWin, NinferDirMain = dirMain };
+                    var secLegacy = new NinferIni.Section { Name = "legacy-seg", File = Path.Combine(dirWin, "a.ninfer") };
+                    var planLegacy = MainForm.NinferPlanFor(stEng, secLegacy,
+                        "--max-context 262144 --kv-capacity 55296 --kv-dtype fp8 --max-concurrency 1");
+                    var ringKeys = string.Join(",", MainForm.NinferRingEnv.Select(e => e.Key));
+                    Check("⑳-1 老段（不写 engine）仍走旧环引擎：目录 = 引擎目录、exe = ninfer-serve-89.exe、注入那五枚 NINFER_KV_*",
+                        planLegacy.Engine == NinferIni.EngineWin && planLegacy.Dir == dirWin && planLegacy.InjectRingEnv
+                        && string.Equals(planLegacy.ExePath, Path.Combine(dirWin, "ninfer-serve-89.exe"), StringComparison.OrdinalIgnoreCase)
+                        && MainForm.NinferRingEnv.Length == 5
+                        && ringKeys == "NINFER_KV_WINDOW,NINFER_KV_RETRIEVE,NINFER_KV_RING,NINFER_HOST_PAGEABLE,NINFER_KV_REUSE_HOSTBACKED"
+                        && planLegacy.Argv[0] == secLegacy.File && planLegacy.Argv.Count == 9,
+                        $"engine={planLegacy.Engine}｜dir={planLegacy.Dir}｜exe={planLegacy.ExePath}｜env={ringKeys}｜argv={string.Join(" ", planLegacy.Argv)}");
+
+                    // ② engine = main：目录/exe 取自「新引擎目录」，且**不注**那五枚
+                    var secMain = new NinferIni.Section
+                    {
+                        Name = "qwen4-seg", Engine = NinferIni.EngineMain, File = Path.Combine(dirMain, "q.ninfer"),
+                    };
+                    var planMain = MainForm.NinferPlanFor(stEng, secMain,
+                        "--max-context 524288 --kv-capacity 524288 --kv-dtype rk4v4");
+                    Check("⑳-2 engine = main 段：exe 与工作目录都取自「新引擎目录」，那五枚 NINFER_KV_* 一枚都不注",
+                        planMain.Engine == NinferIni.EngineMain && planMain.Dir == dirMain && !planMain.InjectRingEnv
+                        && string.Equals(planMain.ExePath, Path.Combine(dirMain, "ninfer-serve.exe"), StringComparison.OrdinalIgnoreCase)
+                        && planMain.Argv[0] == secMain.File,
+                        $"engine={planMain.Engine}｜dir={planMain.Dir}｜exe={planMain.ExePath}｜注环={planMain.InjectRingEnv}");
+
+                    // ③ engine 是壳自有键：不进命令行；顺带钉住新补进 BoolFlags 那三枚不许被折成 `--xxx true`
+                    var engArgv = NinferIni.KeysToArgv(new[]
+                    {
+                        new KeyValuePair<string, string>("engine", "main"),
+                        new KeyValuePair<string, string>("file", "q.ninfer"),
+                        new KeyValuePair<string, string>("gdn-state-fp16", "true"),
+                        new KeyValuePair<string, string>("prefill-cublas", "true"),
+                        new KeyValuePair<string, string>("wddm-evictable-budget", "true"),
+                        new KeyValuePair<string, string>("max-context", "524288"),
+                    });
+                    Check("⑳-3 engine 不进命令行（与 backend / file / gpu-need-gib 同一类），三枚新布尔折成裸旗标、不产生 `true` 裸值",
+                        !engArgv.Contains("engine") && !engArgv.Contains("true")
+                        && engArgv.Contains("--gdn-state-fp16") && engArgv.Contains("--prefill-cublas")
+                        && engArgv.Contains("--wddm-evictable-budget") && engArgv.EndsWith("--max-context 524288"), engArgv);
+
+                    // ④ main 的硬判据：kv-capacity ≥ max-context（旧环那条是反方向的"上下文 > 设备池"）
+                    var mainCapOk = NinferIni.KvCapacityVsContextProblem(NinferIni.EngineMain, "262144", "262144");
+                    var mainCapBad = NinferIni.KvCapacityVsContextProblem(NinferIni.EngineMain, "262144", "55296");
+                    Check("⑳-4 main 段护栏：262144/262144 放行；262144/55296 被拦且提示同时点名 kv-capacity 与 max-context",
+                        mainCapOk is null && mainCapBad is { } bad4
+                        && bad4.Contains("kv-capacity") && bad4.Contains("max-context")
+                        && NinferIni.ValueProblem("kv-dtype", "rk4v4", Wn, NinferIni.EngineMain) is null
+                        && NinferIni.ValueProblem("kv-capacity", "262144", Wn, NinferIni.EngineMain) is null,
+                        "过=" + (mainCapOk ?? "null") + "｜拦=" + (mainCapBad ?? "null（该拦却放行了）"));
+
+                    // ⑤ Legacy 与 Main 的护栏分派（老判据逐条不变；main 只放宽那三条，两条上限照旧）
+                    Check("⑳-5 护栏分派：设备池下限 17,920 / auto / 共享前缀非 0 只归旧环；预填充 >4,096 与主机缓存 >16,384 两套都拦",
+                        NinferIni.ValueProblem("kv-capacity", "17919", Wn) is not null
+                        && NinferIni.ValueProblem("kv-capacity", "17919", Wn, NinferIni.EngineMain) is null
+                        && NinferIni.ValueProblem("kv-capacity", "auto", Wn) is not null
+                        && NinferIni.ValueProblem("kv-capacity", "auto", Wn, NinferIni.EngineMain) is null
+                        && NinferIni.ValueProblem("max-shared-prefixes", "1", Wn) is not null
+                        && NinferIni.ValueProblem("max-shared-prefixes", "1", Wn, NinferIni.EngineMain) is null
+                        && NinferIni.ArgvProblem(NinferIni.EngineWin, NinferIni.Split("--max-shared-prefixes 1")) is not null
+                        && NinferIni.ArgvProblem(NinferIni.EngineMain, NinferIni.Split("--max-shared-prefixes 1")) is null
+                        && NinferIni.ArgvProblem(NinferIni.EngineMain, NinferIni.Split("--prefill-chunk 8192")) is not null
+                        && NinferIni.ArgvProblem(NinferIni.EngineMain, NinferIni.Split("--host-kv-mib 20000")) is not null,
+                        "旧环 auto=" + (NinferIni.ValueProblem("kv-capacity", "auto", Wn) is not null)
+                        + "／main auto=" + (NinferIni.ValueProblem("kv-capacity", "auto", Wn, NinferIni.EngineMain) is not null));
+
+                    // ⑤b main 段的思考互斥（2026-12-19 实跑日志：段里 no-thinking = true 原样透传 + 界面「思考深度」
+                    //     追加 --default-reasoning-effort xhigh → 引擎 `--default-reasoning-effort conflicts with
+                    //     --no-thinking` exit 1。壳此前拦不住，这条判据钉住"当场拒绝并点名两处落点"）
+                    var thinkBoth = NinferIni.ThinkingConflictProblem(NinferIni.EngineMain,
+                        NinferIni.Split("--no-thinking --default-reasoning-effort xhigh"));
+                    Check("⑳-5b main 段护栏：--no-thinking 与 --default-reasoning-effort 并存 = 拒绝并点名两处落点；只写一枚放行、旧环不判",
+                        thinkBoth is { } tb && tb.Contains("no-thinking") && tb.Contains("default-reasoning-effort")
+                        && NinferIni.ThinkingConflictProblem(NinferIni.EngineMain, NinferIni.Split("--no-thinking --max-context 524288")) is null
+                        && NinferIni.ThinkingConflictProblem(NinferIni.EngineMain, NinferIni.Split("--default-reasoning-effort xhigh")) is null
+                        && NinferIni.ThinkingConflictProblem(NinferIni.EngineWin, NinferIni.Split("--no-thinking --default-reasoning-effort xhigh")) is null,
+                        thinkBoth ?? "两枚并存却放行了");
+
+                    // ⑥ engine 值的读侧与合法性：缺省 win、大小写不敏感、非法值拒；段名 → engine 一条查得到
+                    var engIni = Path.Combine(engRoot, "engine-models.ini");
+                    var engIniOk = false;
+                    try
+                    {
+                        File.WriteAllText(engIni, "[a]\nengine = main\nfile = q.ninfer\n\n[b]\nfile = x.ninfer\n", new UTF8Encoding(false));
+                        engIniOk = true;
+                    }
+                    catch { /* 写不出来下面这条会红 */ }
+                    var engSecs = engIniOk ? NinferIni.ReadSections(engIni) : new List<NinferIni.Section>();
+                    Check("⑳-6 engine 值：非法值拒绝、缺省读成 win、main 大小写不敏感；按段名查得到那一段归哪套引擎",
+                        !NinferIni.IsValidEngine("foo") && NinferIni.IsValidEngine("MAIN") && NinferIni.IsValidEngine("")
+                        && NinferIni.EngineOf(new NinferIni.Section { Engine = "" }) == NinferIni.EngineWin
+                        && NinferIni.EngineOf(new NinferIni.Section { Engine = "MAIN" }) == NinferIni.EngineMain
+                        && engSecs.Count == 2 && NinferIni.EngineOf(engSecs[0]) == NinferIni.EngineMain
+                        && NinferIni.EngineOf(engSecs[1]) == NinferIni.EngineWin
+                        && NinferIni.EngineForTag(engSecs, "a") == NinferIni.EngineMain
+                        && NinferIni.EngineForTag(engSecs, "b") == NinferIni.EngineWin
+                        && NinferIni.EngineForTag(engSecs, "没有这一段") == NinferIni.EngineWin,
+                        $"段数={engSecs.Count}｜a={NinferIni.EngineForTag(engSecs, "a")}｜b={NinferIni.EngineForTag(engSecs, "b")}");
+
+                    // ⑦ 版本行跟着段切：两个目录各放一支替身 exe，喂不同的版本串，切 engine 版本文本跟着变
+                    var verBak = MainForm.NinferExeVersionLineForTest;
+                    try
+                    {
+                        MainForm.NinferExeVersionLineForTest = exe =>
+                            exe.Replace('\\', '/').Contains("/main/", StringComparison.OrdinalIgnoreCase)
+                                ? "ninfer-serve untagged+unknown (nvcc 13.4.92, 89)" : "win-build-x";
+                        using var fVer = new MainForm();
+                        var winDirBak = fVer.NinferDirForTest;
+                        var mainDirBak = fVer.NinferDirMainForTest;
+                        try
+                        {
+                            fVer.SetNinferDirForTest(dirWin);
+                            fVer.SetNinferDirMainForTest(dirMain);
+                            var mainText = fVer.NinferVersionTextForTestOf(NinferIni.EngineMain);
+                            var winText = fVer.NinferVersionTextForTest;
+                            Check("⑳-7 版本行按段的 engine 取：main 报「未知构建（引擎自报的构建串）」，win 照旧走 sha/缓存那条链（两串互不相同）",
+                                mainText.StartsWith("未知构建", StringComparison.Ordinal) && mainText.Contains("nvcc 13.4.92")
+                                && !mainText.Contains("ninfer-serve")
+                                && !winText.StartsWith("未知构建", StringComparison.Ordinal)
+                                && !string.Equals(mainText, winText, StringComparison.Ordinal),
+                                "main=[" + mainText + "]｜win=[" + winText + "]");
+                        }
+                        finally
+                        {
+                            fVer.SetNinferDirForTest(winDirBak);
+                            fVer.SetNinferDirMainForTest(mainDirBak);
+                        }
+                    }
+                    finally { MainForm.NinferExeVersionLineForTest = verBak; }
+                    try { MainForm.TryDeleteTree(engRoot); } catch { /* 清不掉下次启动兜底扫 */ }
+                }
+
+                // ============ ㉑ 2026-12-19 第二轮：main 的显存账 / 并发数那一格 ============
+                {
+                    // ① 显存估算：新主线引擎是"另一本账"（权重 + 显存里那一截 KV + 固定开销 + 上下文项 + 并发项），
+                    //    三点两面都要断 —— 512K c1 落在实测区间、1M 更大、c2 更大、且远小于旧环那套（82+ GiB 会拦死）。
+                    const long sixteenGib = 16L * 1073741824;
+                    var needM512 = MainForm.NinferMainGpuNeedGiB(sixteenGib, 32768, 524288, 1);
+                    var needM1M = MainForm.NinferMainGpuNeedGiB(sixteenGib, 32768, 1048576, 1);
+                    var needMC2 = MainForm.NinferMainGpuNeedGiB(sixteenGib, 32768, 524288, 2);
+                    var needLegacyPool = MainForm.NinferGpuNeedGiB(sixteenGib, 524288, "rk4v4");
+                    Check("㉑-1 main 的显存账按模型分别算：512K c1 落在实测区间（18.5~22.5 GiB）、1M 与 c2 都更大，且远小于旧环那套（不把能跑的件拦死）",
+                        needM512 is > 18.5 and < 22.5 && needM1M > needM512 && needMC2 > needM512
+                        && needM512 < needLegacyPool / 2,
+                        $"512K c1={needM512}｜1M c1={needM1M}｜512K c2={needMC2}｜旧环同池={needLegacyPool}");
+
+                    // ② 并发数只归 main：旧环那侧的"有格子清单"里不许有它（那枚旗标必须继续原样透传），
+                    //    main 那侧要把它算成壳管 —— 摘掉段里的旧值、按界面值重加。
+                    var winFlags21 = MainForm.UiFlagsFor(Wn).ToList();
+                    var mainFlags21 = MainForm.UiFlagsFor(Wn, NinferIni.EngineMain).ToList();
+                    var keepLegacyMc = NinferIni.Build("--max-concurrency 2 --max-context 8192", winFlags21,
+                        new NinferIni.Edit[0], new[] { ("model-id", "x"), ("host", "127.0.0.1"), ("port", "8069") });
+                    var rewriteMainMc = NinferIni.Build("--max-concurrency 2 --max-context 8192", mainFlags21,
+                        new[] { new NinferIni.Edit("max-concurrency", "3") },
+                        new[] { ("model-id", "x"), ("host", "127.0.0.1"), ("port", "8069") });
+                    Check("㉑-2 并发数只归 main：旧环段里那枚仍原样透传（mc>1 那条环上硬拒的护栏不被拆），main 段按界面值重写",
+                        !winFlags21.Contains("max-concurrency") && mainFlags21.Contains("max-concurrency")
+                        && keepLegacyMc.Contains("--max-concurrency 2")
+                        && rewriteMainMc.Contains("--max-concurrency 3") && !rewriteMainMc.Contains("--max-concurrency 2"),
+                        $"旧环[{keepLegacyMc}]｜main[{rewriteMainMc}]");
+
+                    // ③ 那一格的值真能写进段（编辑清单按 engine 分派）—— 旧环段一条都不产生、main 段产生一条
+                    var effMc = MainForm.NinferEffectiveFromArgs("--max-context 524288 --max-concurrency 1");
+                    var stMc = new Settings { NinferCtx = "524288", NinferConcurrency = "2" };
+                    var editsLegacyMc = MainForm.NinferSectionEdits(stMc, Wn, effMc);
+                    var editsMainMc = MainForm.NinferSectionEdits(stMc, Wn, effMc, NinferIni.EngineMain);
+                    Check("㉑-3 并发数写回：旧环段一条编辑都不产生（改不到），main 段产生一条 max-concurrency = 界面值",
+                        !editsLegacyMc.Any(e => e.Flag == "max-concurrency")
+                        && editsMainMc.Any(e => e.Flag == "max-concurrency" && e.Value == "2"),
+                        "旧环 " + editsLegacyMc.Count + " 条｜main " + string.Join("、", editsMainMc.Select(e => e.Flag + "=" + e.Value)));
+
+                    // ④ 界面那一格只在该出面时出面（走真排版：换 engine 后 AdvLayout 必须真跑一次）
+                    using (var fAdv = new MainForm())
+                    {
+                        fAdv.CreateControl();
+                        // 2026-12-22：先强制到旧环再量「旧环不出面」—— 初始态由他当前选中的那一段的 engine 决定
+                        //（实跑目录选中的正是 engine = main 的段，原来不强制就量出 True = 把用户当前选择钉成了常量）。
+                        fAdv.SetNinferEngineForTest(NinferIni.EngineWin);
+                        var winPlaced = fAdv.AdvLabelStatesForTest()
+                            .FirstOrDefault(x => x.Panel == "ninfer" && x.Name == "并发数").Placed;
+                        fAdv.SetNinferEngineForTest(NinferIni.EngineMain);
+                        var mainPlaced = fAdv.AdvLabelStatesForTest()
+                            .FirstOrDefault(x => x.Panel == "ninfer" && x.Name == "并发数").Placed;
+                        fAdv.SetNinferEngineForTest(NinferIni.EngineWin);
+                        var backPlaced = fAdv.AdvLabelStatesForTest()
+                            .FirstOrDefault(x => x.Panel == "ninfer" && x.Name == "并发数").Placed;
+                        Check("㉑-4 高级区「并发数」只在 main 段出面（旧环段藏起；换回去也藏回来 —— 只改一次状态不算）",
+                            !winPlaced && mainPlaced && !backPlaced,
+                            $"旧环={winPlaced}｜main={mainPlaced}｜换回旧环={backPlaced}");
+                    }
+
+                    // ⑤ 并发数必须进 ParamFields 的脏判定（他 2026-12-19 实跑抓到：改了这一格「保存」不亮，
+                    //    而手动「加载」吃界面草稿 → 看着像"直接生效"，其实一个字节都没落盘）。
+                    using (var fConc = new MainForm())
+                    {
+                        fConc.CreateControl();
+                        fConc.SetNinferConcurrencyForTest("");     // 先归零再设基线，保证接下来那一次一定是"改动"
+                        fConc.MarkParamsSavedForTest();
+                        var litBefore = fConc.SaveButtonEnabledForTest;
+                        fConc.SetNinferConcurrencyForTest("2");
+                        var litAfter = fConc.SaveButtonEnabledForTest;
+                        fConc.MarkParamsSavedForTest();
+                        Check("㉑-5 并发数进脏判定：改了它「保存」当场点亮（漏进 ParamFields 就是「看着生效、其实没落盘」）",
+                            !litBefore && litAfter, $"改前亮={litBefore}｜改后亮={litAfter}");
+                    }
+                }
+
+                // ============ ㉓ 2026-12-19 第三轮：新主线引擎（engine = main）的更新链 + 版本行写法 ============
+                // 十条判据：版本写法与另两套引擎同一族 / 包白名单 / 包规划 / 发布解析 / 已安装判据 /
+                // 无记账时的时间粗判 / 更新源三态 / 备份那一格 / 报价按引擎分派 / 设置页那一行。
+                // 全部纯函数与真家底读侧，一次都不联网。
+                {
+                    // ① 版本行写法（他 2026-12-19 实跑点名"main 引擎的文字怎么与其他的不一样"）：
+                    //    引擎原话 `ninfer-serve untagged+unknown (nvcc 13.4.92, 89)` 不许直接上界面。
+                    var mainVer = MainForm.NinferMainVersionText("ninfer-serve untagged+unknown (nvcc 13.4.92, 89)");
+                    var futureVer = MainForm.NinferMainVersionText("ninfer-serve v1.2.3 (nvcc 13.4.92, 89)");
+                    Check("㉓-1 新引擎「版本」行与另两套引擎同一族：untagged+unknown → 未知构建（出处留在括号里）、左栏缩成「未知构建」；真版本号就取那一段",
+                        mainVer == "未知构建（nvcc 13.4.92, 89）"
+                        && MainForm.ShortVersionForSidebar(mainVer) == "未知构建"
+                        && futureVer == "v1.2.3（nvcc 13.4.92, 89）"
+                        && MainForm.ShortVersionForSidebar(futureVer) == "v1.2.3"
+                        && MainForm.NinferMainVersionText("engine-v0.11.0-kvmem") == "engine-v0.11.0-kvmem"
+                        && MainForm.NinferMainVersionText("") == "",
+                        $"main=[{mainVer}]｜将来=[{futureVer}]｜认不出的形状原样交回");
+
+                    // ② 包白名单：只放行 exe 与那几个运行库（名字带版本号，别写成固定清单）
+                    Check("㉓-2 新引擎包白名单：ninfer-serve.exe 与 av*/sw*/z.dll 放行；别的 exe / 系统 DLL / 说明文件一律拒",
+                        MainForm.NinferMainFileAllowed("ninfer-serve.exe")
+                        && MainForm.NinferMainFileAllowed("NINFER-SERVE.EXE")
+                        && MainForm.NinferMainFileAllowed("avcodec-62.dll")
+                        && MainForm.NinferMainFileAllowed("avformat-62.dll")
+                        && MainForm.NinferMainFileAllowed("avutil-60.dll")
+                        && MainForm.NinferMainFileAllowed("swresample-6.dll")
+                        && MainForm.NinferMainFileAllowed("swscale-9.dll")
+                        && MainForm.NinferMainFileAllowed("z.dll")
+                        && !MainForm.NinferMainFileAllowed("kernel32.dll")
+                        && !MainForm.NinferMainFileAllowed("avcodec.dll")
+                        && !MainForm.NinferMainFileAllowed("ninfer-serve-89.exe")
+                        && !MainForm.NinferMainFileAllowed("readme.txt")
+                        && !MainForm.NinferMainFileAllowed(""),
+                        "exe/6 个运行库放行，其余拒");
+
+                    // ③ 包规划：包内可带子目录（按叶子名认）；噪声跳过；同名两次与缺 exe 都当场拒
+                    var planOk = MainForm.PlanNinferMainPackage(new[]
+                    {
+                        "ninfer-main/", "ninfer-main/ninfer-serve.exe", "ninfer-main/avcodec-62.dll",
+                        "ninfer-main/z.dll", "ninfer-main/readme.txt", "ninfer-main/sub/avutil-60.dll",
+                    });
+                    var planDup = MainForm.PlanNinferMainPackage(new[] { "a/ninfer-serve.exe", "b/ninfer-serve.exe" });
+                    var planNoExe = MainForm.PlanNinferMainPackage(new[] { "a/avcodec-62.dll" });
+                    Check("㉓-3 包规划按叶子名认（子目录也认、噪声跳过）；同名文件两次、缺 ninfer-serve.exe 都拒",
+                        planOk.Error.Length == 0 && planOk.Files.Count == 4
+                        && planOk.Files.Any(f => f.Leaf == "avutil-60.dll")
+                        && planDup.Error.Contains("ninfer-serve.exe") && planDup.Files.Count == 1
+                        && planNoExe.Error.Length > 0,
+                        $"正常 {planOk.Files.Count} 个｜重复={planDup.Error}｜缺 exe={planNoExe.Error}");
+
+                    // ④ 发布解析：从 releases 列表里挑**最新一条带 .zip 的**（草稿跳过、只挂工件的那条不算）
+                    const string mainRelJson = """
+                    [
+                      {"tag_name":"v0.2.0","draft":false,"published_at":"2026-12-10T00:00:00Z","body":"新版",
+                       "assets":[{"name":"ninfer-win-x64-cuda13.zip","browser_download_url":"https://example.invalid/v2.zip",
+                                  "digest":"sha256:aaaa","size":877060744}]},
+                      {"tag_name":"v0.3.0-draft","draft":true,"published_at":"2026-12-12T00:00:00Z","body":"草稿",
+                       "assets":[{"name":"ninfer-win-x64-cuda13.zip","browser_download_url":"https://example.invalid/d.zip",
+                                  "digest":"sha256:dddd","size":1}]},
+                      {"tag_name":"v0.1.5","draft":false,"published_at":"2026-12-08T00:00:00Z","body":"只挂工件",
+                       "assets":[{"name":"Qwen4-35B-A3B-proposal-65k.ninfer","browser_download_url":"https://example.invalid/o.ninfer",
+                                  "digest":"sha256:cccc","size":2}]},
+                      {"tag_name":"v0.1.0","draft":false,"published_at":"2026-12-06T00:00:00Z","body":"旧版",
+                       "assets":[{"name":"ninfer-win-x64-cuda13.zip","browser_download_url":"https://example.invalid/v1.zip",
+                                  "digest":"sha256:bbbb","size":123}]}
+                    ]
+                    """;
+                    var relMain = MainForm.ParseNinferRelease(mainRelJson, MainForm.NinferMainReleaseAsset);
+                    Check("㉓-4 新引擎发布解析：跳过草稿、跳过只挂工件的发布，挑最新那条带 .zip 的（tag/url/digest/size 一起带出来）",
+                        relMain.Tag == "v0.2.0" && relMain.Url == "https://example.invalid/v2.zip"
+                        && relMain.Asset == "ninfer-win-x64-cuda13.zip"
+                        && relMain.Sha == "sha256:aaaa" && relMain.Size == 877060744
+                        && relMain.Published.StartsWith("2026-12-10", StringComparison.Ordinal)
+                        && MainForm.ParseNinferRelease("[]", MainForm.NinferMainReleaseAsset).Tag.Length == 0,
+                        $"tag={relMain.Tag}｜asset={relMain.Asset}｜digest={relMain.Sha}｜size={relMain.Size}");
+
+                    // ⑤ 本机装的是哪一版：记账的 tag 只有与**现在这支 exe 的 sha 逐字节相同**才认
+                    var sMainRec = new Settings { NinferMainInstalledTag = "v0.2.0", NinferMainInstalledSha = "aabb" };
+                    Check("㉓-5 已安装判据三面：sha 对上才认 tag；exe 被换过（sha 变了）不认；没记录不认（按「不是这条链装的」处理）",
+                        MainForm.NinferMainInstalledTagFor(sMainRec, "AABB") == "v0.2.0"
+                        && MainForm.NinferMainInstalledTagFor(sMainRec, "ffee") == ""
+                        && MainForm.NinferMainInstalledTagFor(new Settings(), "aabb") == ""
+                        && MainForm.NinferMainInstalledTagFor(sMainRec, "") == "",
+                        "对上/换过/没记录/算不出 sha 四面");
+
+                    // ⑥ 没有记账时不许静默降级：本地 exe 写入时间比远端发布还新 = 自建/手换过，不提示升级
+                    var pubTime = "2026-12-06T09:42:58Z";
+                    Check("㉓-6 无记账时的时间粗判：本地 exe 比发布晚一周 → 判「本机更新」（不提示，免得把自建那套降级）；早于发布 / 时间读不到 → 照常提示",
+                        MainForm.NinferMainLooksNewer(new DateTime(2026, 12, 13, 0, 0, 0, DateTimeKind.Utc), pubTime)
+                        && !MainForm.NinferMainLooksNewer(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), pubTime)
+                        && !MainForm.NinferMainLooksNewer(new DateTime(2026, 12, 13, 0, 0, 0, DateTimeKind.Utc), "")
+                        && !MainForm.NinferMainLooksNewer(DateTime.MinValue, pubTime),
+                        "晚一周/早一周/发布读不出/本地读不出 四面");
+
+                    // ⑦ 检查前置三态：空 = 明说未配置（不是静默不查）、认不出 owner/repo 拒、仓库地址放行
+                    var missUrl = MainForm.NinferMainCheckProblem(new Settings { NinferMainUpdateUrl = "" });
+                    var badUrl = MainForm.NinferMainCheckProblem(new Settings { NinferMainUpdateUrl = "https://example.invalid/x" });
+                    var goodUrl = MainForm.NinferMainCheckProblem(new Settings { NinferMainUpdateUrl = "https://github.com/1314521gjy/sss-ninfer-4080s" });
+                    Check("㉓-7 新引擎更新源三态：空 = 明说「没填/不检查」、认不出 GitHub 仓库拒、仓库地址放行",
+                        missUrl is not null && missUrl.Contains("没填") && missUrl.Contains("不检查")
+                        && badUrl is not null && badUrl.Contains("owner/repo")
+                        && goodUrl is null,
+                        $"空=[{missUrl}]｜坏=[{badUrl}]｜好={(goodUrl is null ? "放行" : goodUrl)}");
+
+                    // ⑧ 备份那一格：整套一个子目录（`data\backup\infer-main`），与单文件那格 `infer-exe` 分开
+                    Check("㉓-8 新引擎整套备份落在 data\\backup\\infer-main（与单文件那一格 infer-exe 分开，不混为一起）",
+                        MainForm.RealNinferMainBackupDir().EndsWith(Path.Combine("backup", "infer-main"), StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(MainForm.RealNinferMainBackupDir(), MainForm.RealNinferExeBackupDir(), StringComparison.OrdinalIgnoreCase),
+                        MainForm.RealNinferMainBackupDir());
+
+                    // ⑨ 报价按引擎分派：换段后另一套引擎的旧报价不许亮（左栏小箭头读的就是 offer.Show）
+                    var offerHome = MainForm.Scratch("selftest-ninfer-main-offer");
+                    var offerHomeBak = Path.GetDirectoryName(MainForm.NinferIniPath())!;
+                    try
+                    {
+                        Directory.CreateDirectory(offerHome);
+                        File.WriteAllText(Path.Combine(offerHome, "ninfer_models.ini"),
+                            "[legacy]\nfile = x.ninfer\n", new UTF8Encoding(false));
+                        MainForm.UseTempNinferHomeForTest(offerHome);       // 段里不写 engine = 缺省 win（判据确定）
+                        using var fOffer = new MainForm();
+                        fOffer.CreateControl();
+                        fOffer.SetNinferOfferForTest("v0.2.0", "2026-12-10T00:00:00Z", skipped: false);
+                        var litSame = fOffer.NinferOfferForTest().Show;
+                        fOffer.SetNinferOfferEngineForTest(NinferIni.EngineMain);    // 谎报成另一套引擎的报价
+                        var litMismatch = fOffer.NinferOfferForTest().Show;
+                        fOffer.ClearNinferOfferForTest();
+                        Check("㉓-9 报价归探到它的那一套引擎：同一段亮；换段（报价记的是另一套）不亮 —— 旧报价不会被当成本段的更新",
+                            litSame && !litMismatch, $"同段={litSame}｜另一套={litMismatch}");
+                    }
+                    finally
+                    {
+                        MainForm.UseTempNinferHomeForTest(offerHomeBak);
+                        try { MainForm.TryDeleteTree(offerHome); } catch { /* 清不掉下次启动兜底扫 */ }
+                    }
+
+                    // ⑩ 设置页那一行：维护组 = 更新源 → 新引擎更新源 → 版本（两个后端共用一条设置页）
+                    using (var fRow = new MainForm())
+                    {
+                        fRow.CreateControl();
+                        using var sfRow = new SettingsForm(fRow, new Settings());
+                        sfRow.CreateControl();
+                        var line = sfRow.DumpLayoutRows()
+                            .FirstOrDefault(x => x.StartsWith("settings-Ninfer", StringComparison.Ordinal)) ?? "";
+                        Check("㉓-10 设置页 Ninfer「维护」组多出「新引擎更新源」一行，排在「更新源」之后、「版本」之前",
+                            InOrder(line, "维护", "更新源", "新引擎更新源", "版本"), line);
+                    }
+                }
 
             }
     }

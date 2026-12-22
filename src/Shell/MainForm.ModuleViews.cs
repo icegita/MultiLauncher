@@ -30,6 +30,7 @@ public partial class MainForm
     internal const string StrataKey = ModelEntry.BackendStrata;
     internal const string LlamaKey = ModelEntry.BackendLlama;
     internal const string NinferKey = ModelEntry.BackendNinfer;      // DEC-096：第三个模块键
+    internal const string SeppiaKey = ModelEntry.BackendSeppia;      // 2026-12-22：第四个模块键
 
     /// 一个模块对界面的完整呈现面。required init 成员 = 加模块时必须表态的项，漏了编译不过。
     /// DEC-202：同时实现 <see cref="IUpdatePane"/>（显式实现，见类末尾）—— 更新窗从此只认那个接口。
@@ -229,7 +230,7 @@ public partial class MainForm
     void BuildModuleViews()
     {
         // 加一个模块 = 三处点名（ModuleRegistry.All / 这里一行 / 设置页 PageForModule），漏任何一处当场抛（DEC-094 第 2 条）
-        _views = new ModuleView[] { BuildStrataView(), BuildLlamaView(), BuildNinferView() };
+        _views = new ModuleView[] { BuildStrataView(), BuildLlamaView(), BuildNinferView(), BuildSeppiaView() };
     }
 
     internal ModuleView View(string key) =>
@@ -560,7 +561,8 @@ public partial class MainForm
         ModelAction = NinferModelAction,
         UpdateBusy = () => NinferUiBusy,
         CheckUpdateNow = NinferCheckUpdate,
-        UpdateOfferSeen = () => _ninferRemoteTag.Length > 0,
+        UpdateOfferSeen = () => _ninferRemoteTag.Length > 0
+            && string.Equals(_ninferRemoteEngine, NinferEngineOfCurrentSelection(), StringComparison.OrdinalIgnoreCase),
         Offer = NinferUpdateOfferForSettings,
         UpdateArrowLit = NinferUpdateArrowLit,
         StatusMemo = NinferUpdateStatusForSettings,
@@ -578,7 +580,7 @@ public partial class MainForm
         ConfigTarget = NinferConfigTarget,
         SaveSectionEdits = () => { var st = SaveNinferSectionEdits(out var d); return (st, d); },
         PendingEdits = () => { var s = CollectSettings(); return s.NinferModel.Length == 0 ? 0
-            : NinferSectionEdits(s, ActiveBackend, _ninferEffective).Count; },
+            : NinferSectionEdits(s, ActiveBackend, _ninferEffective, _ninferEngine).Count; },
 
         // DEC-107：卡1 右侧「监听端口｜思考深度」两格改用**另两页一字不差的那两条算式**（他批复：
         // "右侧端口/思考深度部分与其他2页也要完全一致,可以压缩监听地址输入框的宽度"）——
@@ -591,6 +593,110 @@ public partial class MainForm
         Card1Widths = static m => ((int)Math.Round(m.BoxW("00000") * 1.1), m.BoxW("255.255.255.255") - m.S(ModuleView.ReasonCutLogical), m.S(96)),
 
 
+    };
+
+    // ---------------- Seppia 那一行（第四模块，2026-12-22）----------------
+
+    ModuleView BuildSeppiaView() => new()
+    {
+        Key = "seppia",
+        LogKey = "seppia",
+        HomeIniName = SeppiaIniFileName,
+        ShortName = "Seppia",
+        Log = LogP,
+
+        PortBox = () => _txtPortSeppia,
+        ReasonBox = () => _cboSeppiaReasoning,
+        KvBox = () => _cboKvSeppia,
+        AdvPanel = () => _advSeppia,
+        LayoutAdv = () => { _advSeppia.Height = AdvLayout(_advSeppia); },
+        PortSlotLabel = "seppia",
+        ReasonSlotLabel = "seppia",
+        ReasonFitSample = "minimal",
+
+        Models = () => _seppiaModels,
+        TagOf = s => SeppiaTag(s),
+        SetTag = (s, tag) => s.SeppiaModel = tag,
+
+        PushCard2 = SeppiaPushCard2,
+        CollectCard2 = SeppiaCollectCard2,
+        RefreshTips = SeppiaTips,
+        ModelNameReadOnly = true,
+        EnsureRecordLoaded = EnsureSeppiaRecordLoaded,
+
+        StatusText = SeppiaStatusText,
+        Light = () => SeppiaLight(_seppiaRunFailed, SeppiaRunning, _seppiaReady, _seppiaExternal,
+                                  SeppiaGatewayUp, SeppiaPublicPortValue()),
+        StartStopText = () => StartStopTextForSeppia(SeppiaRunning, _seppiaExternal, SeppiaGatewayUp),
+        ModelActionText = SeppiaModelActionText,
+        RunInfoRows = new[] { "版本" },
+        PidText = () => SeppiaRunning ? _seppiaProcess!.Id.ToString() : "-",
+        PortRowText = () => SeppiaRunning || SeppiaGatewayUp ? SeppiaPublicPortValue().ToString() : _txtPortSeppia.Text.Trim(),
+        ApiPortText = () => SeppiaPublicPortValue().ToString(),
+
+        RouteMode = () => true,
+        WriteRouteMode = static (s, v) => { /* Seppia 只留按需唤醒这一档，没有模式可记 */ },
+        ToggleRouteMode = SeppiaToggleRouteMode,
+
+        Gateway = new GatewayHooks(
+            Key: "seppia",
+            DisplayName: "Seppia",
+            OwnedBy: ModelEntry.BackendSeppia,
+            PublicPort: SeppiaPublicPortValue,
+            BindHost: HostValue,
+            IdleTimeout: () => TimeSpan.FromMinutes(SeppiaIdleMinutes(_config.Current)),
+            UpstreamPort: SeppiaInternalPortValue,
+            Prepare: FixSeppiaInternalPort,
+            Models: AllSeppiaModels,
+            CurrentTag: () => SeppiaTag(_config.Current),
+            UpstreamRunning: () => SeppiaRunning,
+            RunningTag: () => _seppiaRunningTag,
+            Wake: SeppiaWakeUpstream,
+            StopUpstream: StopSeppiaServer,
+            StopUpstreamAndWait: SeppiaStopUpstreamAndWait,
+            UnloadAbandonedStarted: tag => { if (SeppiaRunning && string.Equals(_seppiaRunningTag, tag, StringComparison.Ordinal)) StopSeppiaServer(); },
+            WaitReady: WaitSeppiaReadyAsync,
+            Log: LogP,
+            OnStarted: SeppiaGatewayStarted,
+            OnStopped: SeppiaGatewayStopped,
+            WakeFromHomeNote: static tag => "按 seppia.ini 里的那一把启动",
+            UpstreamBusy: () => _seppiaProcess is { HasExited: false } && !_seppiaReady),
+        MarkGatewayFailed = () => { _seppiaRunFailed = true; },
+
+        ShellBusy = () => _seppiaProcess is { HasExited: false } || SeppiaGatewayUp,
+        ClearExternalProbe = () => { _seppiaExternal = false; },
+        SetExternalProbe = (up) => { _seppiaExternal = up; },
+        SwitchOffMessage = "Seppia 模块就要被关闭，但它的引擎/网关还在跑。先点左栏「停止」把 seppia 停掉，再保存。",
+        AutoStart = s => s.AutoStartSeppia,
+        SetAutoStart = (s, v) => s.AutoStartSeppia = v,
+        AutoStartDesc = "打开启动器后自动启动 Seppia 网关。",
+        StartService = StartSeppiaGateway,
+        StopService = StopSeppiaServiceAndGateway,
+        StopQuiet = StopSeppiaQuiet,
+        ModelAction = SeppiaModelAction,
+        UpdateBusy = () => SeppiaUiBusy,
+        CheckUpdateNow = SeppiaCheckUpdate,
+        UpdateOfferSeen = () => _seppiaRemoteTag.Length > 0,
+        Offer = SeppiaUpdateOfferForSettings,
+        UpdateArrowLit = () => SeppiaUpdateOfferForSettings().Show,
+        StatusMemo = SeppiaUpdateStatusForSettings,
+        CurrentVersion = SeppiaVersionForSettings,
+        ShowUpdateDetail = ShowSeppiaUpdateDetail,
+        StartUpgrade = SeppiaUpgrade,
+        SkipOffer = SeppiaSkip,
+        UnskipOffer = SeppiaUnskip,
+        RequestCancelUpdate = RequestCancelSeppiaUpdate,
+
+        ToggleService = ToggleSeppiaService,
+        PollStats = () => { _ = PollSeppiaStats(); },
+        StatsValues = () => WithGpu(_seppiaPack),
+        WebUrl = SeppiaWebUrl,
+        ConfigTarget = SeppiaConfigTarget,
+        SaveSectionEdits = () => { var st = SaveSeppiaSectionEdits(out var d); return (st, d); },
+        PendingEdits = () => SeppiaPendingChanges(CollectSettings()).Count,
+
+        ModeBarShown = false, WebButtonShown = false, BackendBox = null,
+        Card1Widths = static m => ((int)Math.Round(m.BoxW("00000") * 1.1), m.BoxW("255.255.255.255") - m.S(ModuleView.ReasonCutLogical), m.BoxW("255.255.255.255")),
     };
 
     // ---------------- 成对的动作与视图实现（一个模块一节）----------------
@@ -987,6 +1093,36 @@ public partial class MainForm
 
     void NinferToggleRouteMode()
         => LogN("Ninfer 只有「按需唤醒」这一档：壳守公开端口、没请求就停服还显存、下次请求自动起（服务常驻那一档已被否）");
+
+    // ---------------- Seppia 那一节的成对实现（第四模块，2026-12-22） ----------------
+
+    void SeppiaPushCard2(Settings s)
+    {
+        _txtModelName.Text = SeppiaTag(s);
+        _txtContext.Text = s.SeppiaCtx;
+        SelectWithFallback(_cboKvSeppia, MainForm.SeppiaKvValue(s));
+        _txtExtra.Text = s.SeppiaExtraArgs;
+        AfterCard2Push(s);
+    }
+
+    void SeppiaCollectCard2(Settings s)
+    {
+        s.SeppiaModel = SelectedTag().Length > 0 ? SelectedTag() : SeppiaTag(s);
+        s.SeppiaCtx = _txtContext.Text.Trim();
+        s.SeppiaKv = _cboKvSeppia.Selected?.Tag as string ?? "int8";
+        s.SeppiaExtraArgs = _txtExtra.Text.Trim();
+    }
+
+    void SeppiaTips() => RefreshSeppiaTips();
+
+    void EnsureSeppiaRecordLoaded()
+    {
+        var tag = SelectedTag().Length > 0 ? SelectedTag() : SeppiaTag(_config.Current);
+        if (tag.Length == 0 || string.Equals(_seppiaLoadedTag, tag, StringComparison.OrdinalIgnoreCase)) return;
+        ApplySeppiaRecord(tag);
+    }
+
+    string SeppiaModelActionText() => ModelActionTextForSeppia(_seppiaOp, SeppiaRunning);
 
     // ============ DEC-100 自检接缝：动作到底挂在哪个方法上（不跑流程、不占端口、不碰显存） ============
     // 为什么断"委托指向哪个方法"而不是真点一次：真点一次要绑公开口、要把 14 GB 的件读进显存，

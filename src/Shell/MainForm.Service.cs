@@ -174,6 +174,8 @@ public partial class MainForm
 
         // 壳的或外部的 llama-server 都查一下"哪些模型加载着"（模型行按钮要跟随实际；失败静默）
         if (llamaOn && (_llamaProcess is not null || _llamaExternal)) await RefreshLlamaStatesAsync();
+        // Seppia（第四模块，2026-12-22）：自己没拉起进程时探一下公开口上有没有外部实例
+        await ProbeSeppiaExternal();
     }
 
     // 外部服务判据：顶层是 JSON 对象且带 data 数组（OpenAI 的 {"object":"list","data":[…] }）。

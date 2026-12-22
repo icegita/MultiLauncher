@@ -14,6 +14,7 @@ internal static partial class SelfTest
     internal static string runTmp = "";
     internal static string llamaHome = "";
     internal static string ninferHome = "";
+    internal static string seppiaHome = "";
     internal static string root = "";
 
     // 跨用例块共享的扫描结果（原 RunBody try 里的局部量；models 一直用到 5a 之后，target 到物化组为止）
@@ -47,6 +48,8 @@ internal static partial class SelfTest
     internal static (string? path, byte[] bytes) ninferIniBefore;
     internal static Dictionary<string, string> ninferBkBefore = new();
     internal static Dictionary<string, string> ninferExeBkBefore = new();
+    internal static (string? path, byte[] bytes) seppiaIniBefore;
+    internal static Dictionary<string, string> seppiaBkBefore = new();
     internal static (string? path, byte[] bytes) llamaIniBefore;
     internal static Dictionary<string, string> llamaBkBefore = new();
     internal static Dictionary<string, string> realRunBefore = new();

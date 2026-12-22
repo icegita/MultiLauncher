@@ -42,6 +42,10 @@ public partial class MainForm
     // DEC-079：llama 侧这一格从"只读展示"换成组合下拉 _cboKvLlama（6 档 + 空白在首），与 Strata 的 _cboKv 同格互斥可见）
     readonly RoundedTextBox _txtModelName = new();
     readonly RoundedTextBox _txtContext = new();
+    // 2026-12-19（他点名）：上下文快速选档（128K / 256K / 512K / 1M），三页共用同一只。
+    // 选档**只是把数值填进左边「上下文」那格**（手填照旧、仍要点「保存」才落盘）；手填成别的数 = 下拉回空白档，不改写。
+    readonly DarkSelect _cboCtxPreset = new();
+    bool _ctxPresetSyncing;                 // 同步下拉选中时不回写文本框（防回环）
     readonly DarkSelect _cboKvLlama = new();                   // llama 侧 KV 精度 = cache-type-k / cache-type-v（DEC-079 起可编辑、写回该段）
     readonly RoundedTextBox _txtExtra = new();
     readonly RoundedTextBox _txtGpu = new();                           // 指定显卡（B 段起挪进 Strata 高级区）
@@ -117,6 +121,8 @@ public partial class MainForm
     readonly RoundedTextBox _txtNinferDraft = new();         // 投机深度 --draft-tokens（WIN 那侧）
     readonly RoundedTextBox _txtNinferSpec = new();          // 投机方式 --spec（WinSpecs / WslSpecs 当校验白名单）
     readonly RoundedTextBox _txtNinferMaxTokens = new();    // 输出上限 --default-max-tokens
+    // 2026-12-19：并发数 --max-concurrency（只 engine = main 的段出面：旧环那代硬拒 >1，见 AdvArea 里那一格）
+    readonly RoundedTextBox _txtNinferConcurrency = new();
     // （共享前缀上限 --max-shared-prefixes 整格去掉 —— DEC-107 他第 1 条。旗标照旧从段里透传，
     //   起前"必须 0"的护栏仍在，判的是实际命令行）
     readonly RoundedTextBox _txtNinferTemperature = new();   // temperature
@@ -124,6 +130,21 @@ public partial class MainForm
     readonly RoundedTextBox _txtNinferTopK = new();          // top-k
     readonly RoundedTextBox _txtNinferPresence = new();      // presence-penalty
     readonly ToggleSwitch _swNinferLmHead = new();           // 草稿头模式 --lm-head-draft（与 llama.cpp 同名旗标语义相反，tooltip 点明）
+
+    // ================= Seppia（第四模块，2026-12-22）=================
+    readonly RoundedTextBox _txtPortSeppia = new();          // 卡1「监听端口」= SeppiaPort（公开口）
+    readonly DarkSelect _cboSeppiaReasoning = new();         // 卡1「思考深度」= --default-effort
+    readonly DarkSelect _cboKvSeppia = new();                // 卡2「KV 精度」= int8 / seal2（2026-12-23 起可切）
+    readonly Panel _advSeppia = new() { Dock = DockStyle.Top };
+    readonly ToggleSwitch _swSeppiaVision = new();           // 高级区「视觉」= 开关（关 = 不传 --vision 与 vision 量化）
+    // 高级区：采样六格（空白 = 不写，用引擎默认）+ 并发数（--max-batch，默认 1，1..16）
+    readonly RoundedTextBox _txtSeppiaTemperature = new();
+    readonly RoundedTextBox _txtSeppiaTopP = new();
+    readonly RoundedTextBox _txtSeppiaTopK = new();
+    readonly RoundedTextBox _txtSeppiaMinP = new();
+    readonly RoundedTextBox _txtSeppiaPresence = new();
+    readonly RoundedTextBox _txtSeppiaRepeatPenalty = new();
+    readonly RoundedTextBox _txtSeppiaMaxBatch = new();
 
 
     // 自检用的结构引用（DumpLayoutRows 按视觉顺序导出）
@@ -247,6 +268,25 @@ public partial class MainForm
             new DarkItem { Text = "xhigh", Tag = "xhigh" },
             new DarkItem { Text = "max", Tag = "max" },
         });
+        // Seppia（第四模块）：思考档取值按 --default-effort；KV 精度固定 int8（界面只读展示）。
+        _cboSeppiaReasoning.SetItems(new[]
+        {
+            new DarkItem { Text = "", Tag = "" },
+            new DarkItem { Text = "none", Tag = "none" },
+            new DarkItem { Text = "off", Tag = "off" },
+            new DarkItem { Text = "minimal", Tag = "minimal" },
+            new DarkItem { Text = "low", Tag = "low" },
+            new DarkItem { Text = "medium", Tag = "medium" },
+            new DarkItem { Text = "high", Tag = "high" },
+            new DarkItem { Text = "xhigh", Tag = "xhigh" },
+            new DarkItem { Text = "max", Tag = "max" },
+        });
+        // 2026-12-23：KV 精度不再钉死 int8 —— 给两档：int8（默认，实跑上限 1M）/ seal2（2-bit，约省 3.3× KV 显存，上限 2M）。
+        _cboKvSeppia.SetItems(new[]
+        {
+            new DarkItem { Text = "int8", Tag = "int8" },
+            new DarkItem { Text = "seal2", Tag = "seal2" },
+        });
         // 第 0 轮（DEC-094）：模块能力表必须在 BuildUi 之前建好 —— 卡片摆位与提示都在建控件时就问 ActiveView。
         BuildModuleViews();
         BuildUi();
@@ -330,6 +370,8 @@ public partial class MainForm
         // DEC-096：Ninfer 的家底同样"缺才拷"（种子 = 仓库 config\ninfer_models.ini，源文件只读）。
         // 它没有旧名搬家那一步（这族文件从来没存在过）。
         EnsureNinferIni(out _);
+        // Seppia（第四模块，2026-12-22）：家底缺就建一份默认 seppia.ini，并读进 Settings 载体（在 ApplySettings 之前）。
+        if (EnsureSeppiaIni(out var seppiaNote) && seppiaNote.Length > 0) LogP(seppiaNote);
         // DEC-114：首启一次性迁移 —— 段里那条 `args =` 摊成"一行一键"（形状照 llama 侧那样看得清）。
         // **先全部解析校验、全过了才动笔**：任一段认不出就整份一个字不动，并把卡住的段与那一枚写进日志（不猜、不修一半）。
         // 写之前必备份（钩子挂在 LlamaIni.EditSection 的 onBeforeWrite 上，整套与 llama 侧同一个家）。

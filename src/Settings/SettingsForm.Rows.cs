@@ -62,10 +62,36 @@ internal sealed partial class SettingsForm : Form
             int w = p.ClientSize.Width - p.Padding.Horizontal;
             if (p.VerticalScroll.Visible) w -= SystemInformation.VerticalScrollBarWidth;
             foreach (Control c in p.Controls) c.Width = Math.Max(1, w - c.Margin.Horizontal);
+            SyncPageScroll(p);
         }
         p.ClientSizeChanged += (_, _) => Sync();
         p.ControlAdded += (_, _) => Sync();
+        // 2026-12-22（他截图报「所有模块底部文字被遮挡、滚动条滚不下去」）：FlowLayoutPanel 自己算的滚动范围
+        // 比内容真底短一截（实测短 48 物理像素 = 两倍 Padding，DEC-130① 在通用页早就撞过同一件事）——
+        // 每次重摆都按「最底子控件真底 + 页底留白」补进 AutoScrollMinSize；不是只补状态栏那一块了。
+        p.Layout += (_, _) => SyncPageScroll(p);
         return p;
+    }
+
+    /// <summary>一页滚动范围该是多少：最底一个子控件的真底 + 页底留白（与 DEC-130① 同一条算式，扩到所有页）。
+    /// 状态栏那一块被关掉时按意图位跳过（无头下隐藏控件的 Height 会读回旧值，不能靠 Height/Visible 判）。</summary>
+    internal int PageScrollNeed(FlowLayoutPanel p)
+    {
+        int bottom = 0;
+        foreach (Control c in p.Controls)
+        {
+            if (ReferenceEquals(c, _statWrap) && !_statMaster.Checked) continue;
+            if (c.Height > 0) bottom = Math.Max(bottom, c.Bottom + c.Margin.Bottom);
+        }
+        return Math.Max(0, bottom - p.AutoScrollPosition.Y + p.Padding.Bottom);
+    }
+
+    /// <summary>把滚动范围补到真底（值没变不写，避免 Layout 递归）。</summary>
+    internal void SyncPageScroll(FlowLayoutPanel p)
+    {
+        int need = PageScrollNeed(p);
+        if (p.AutoScrollMinSize.Height == need) return;
+        p.AutoScrollMinSize = new Size(0, need);
     }
 
     // 一行：底部 1px 分隔线由行的 Paint 画（`hairline:false` = 这条线归别人画 ——
@@ -171,7 +197,7 @@ internal sealed partial class SettingsForm : Form
     // DEC-062：路径行右侧那枚按钮分三种语义。以前只有一种「打开」= 在资源管理器里把旧目录摊给人看，
     // 用户要的是"点了就能改目录"，所以**可改**的目录/文件走系统选择器；只读位置（模型配置目录、关于页三行）
     // 仍用「打开」直达——那里没有"改"的余地，换成选择器就丢了直达入口（DEC-055 加它们本就是为了直达）。
-    internal enum PathBtn { None, OpenFolder, PickFolder, PickFile }
+    internal enum PathBtn { None, OpenFolder, PickFolder, PickFile, PickFileAny }
 
     RoundedTextBox ValueRow(FlowLayoutPanel page, string title, string desc, string value, Action<string> set,
                             PathBtn pb = PathBtn.None)
@@ -189,12 +215,18 @@ internal sealed partial class SettingsForm : Form
         FlatButton? btn = null;
         if (pb != PathBtn.None)
         {
-            var label = pb switch { PathBtn.OpenFolder => "打开", PathBtn.PickFile => "选文件", _ => "选择" };
+            var label = pb switch { PathBtn.OpenFolder => "打开", PathBtn.PickFile or PathBtn.PickFileAny => "选文件", _ => "选择" };
             btn = Secondary(label, UiTheme.Window);
             btn.Click += (_, _) =>
             {
                 if (pb == PathBtn.PickFolder) { PickFolder(box); return; }
-                if (pb == PathBtn.PickFile) { PickFile(box); return; }
+                if (pb is PathBtn.PickFile or PathBtn.PickFileAny)
+                {
+                    PickFile(box,
+                        pb == PathBtn.PickFileAny ? "选择文件" : "选择模型配置文件",
+                        pb == PathBtn.PickFileAny ? "所有文件 (*.*)|*.*" : "模型配置 (*.ini)|*.ini|所有文件 (*.*)|*.*");
+                    return;
+                }
                 try
                 {
                     var p = box.Text.Trim();
@@ -266,12 +298,12 @@ internal sealed partial class SettingsForm : Form
         Toast.Show(this, "已选择目录，点「保存」才生效", Toast.Kind.Info);       // 全路径留在日志里，提示只说一句
     }
 
-    void PickFile(RoundedTextBox box)
+    void PickFile(RoundedTextBox box, string title = "选择模型配置文件", string filter = "模型配置 (*.ini)|*.ini|所有文件 (*.*)|*.*")
     {
         using var od = new OpenFileDialog
         {
-            Title = "选择模型配置文件",
-            Filter = "模型配置 (*.ini)|*.ini|所有文件 (*.*)|*.*",
+            Title = title,
+            Filter = filter,
             CheckFileExists = true,
             RestoreDirectory = true,
         };

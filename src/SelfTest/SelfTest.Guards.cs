@@ -55,6 +55,20 @@ internal static partial class SelfTest
                     + (ninferIniBefore.path is null ? "（本机还没有家底，这条按空跑过）"
                         : "（" + Path.GetFileName(ninferIniBefore.path) + "）"),
                 ninferDelta.Length == 0, ninferDelta);
+            // Seppia（第四模块，2026-12-22）：seppia.ini 与 data\backup\seppia\ 同理
+            var seppiaNow = SnapshotSeppiaIni();
+            string seppiaDelta = "";
+            if (seppiaIniBefore.bytes.Length > 0 && (seppiaNow.bytes.Length == 0
+                || !seppiaNow.bytes.AsSpan().SequenceEqual(seppiaIniBefore.bytes)))
+                seppiaDelta = "家底内容变了";
+            if (seppiaIniBefore.path is null && seppiaNow.path is not null)
+                seppiaDelta += "｜自检在本机凭空造出了一份家底（" + Path.GetFileName(seppiaNow.path) + "）";
+            var seppiaBkDelta = RunDirDelta(seppiaBkBefore, SnapshotRunDir(MainForm.RealSeppiaIniBackupDir()));
+            if (seppiaBkDelta.Length > 0) seppiaDelta += "｜备份目录被动过：" + seppiaBkDelta;
+            Check("⓪ 跑一次 --selftest 没动真实 Seppia 家底、也没在 data\\backup\\seppia 留下假备份"
+                    + (seppiaIniBefore.path is null ? "（本机还没有家底，这条按空跑过）"
+                        : "（" + Path.GetFileName(seppiaIniBefore.path) + "）"),
+                seppiaDelta.Length == 0, seppiaDelta);
             // DEC-103（BUG-049）：真实配置逐字节没动（口径同上三份家底；这项以前缺位 = 写漏没人抓）
             string cfgDelta = "";
             if (cfgBytesBefore is not null)

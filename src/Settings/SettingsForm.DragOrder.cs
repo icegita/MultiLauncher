@@ -498,6 +498,18 @@ internal sealed partial class SettingsForm : Form
              + $"pref={p.PreferredSize} | 最靠下三个: {string.Join(" / ", kids)}";
     }
 
+    /// <summary>2026-12-22 自检用：一页的滚动范围审计（最底子控件真底、该补的 need、页里实际写入的 min）。</summary>
+    internal (string Name, int Bottom, int Need, int Min, int PadBottom) PageScrollAuditForTest(int i)
+    {
+        var p = _pages[i];
+        var names = _segTabs.ItemsForTest;
+        var name = names.Length > i ? names[i] : ("#" + i);
+        int bottom = 0;
+        foreach (Control c in p.Controls)
+            if (c.Height > 0) bottom = Math.Max(bottom, c.Bottom + c.Margin.Bottom);
+        return (name, bottom, PageScrollNeed(p), p.AutoScrollMinSize.Height, p.Padding.Bottom);
+    }
+
     // 自检用：逐行导出「标题 vs 右侧控件」的垂直中心差（px，0 = 同一水平线）。
     // 存在的意义：这一版之前标题按固定 Top 摆，150% DPI 下比输入框中心高约 10px（用户反馈"太靠上"）。
     internal List<string> DumpRowAlignment()

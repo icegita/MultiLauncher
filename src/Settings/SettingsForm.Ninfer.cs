@@ -19,12 +19,20 @@ internal sealed partial class SettingsForm : Form
         AboutRow(page, "模型配置", MainForm.NinferIniPath(), openText: "打开", onOpen: () => _main.RevealNinferIni());
 
         GroupTitle(page, "引擎");
-        ValueRow(page, "引擎目录", "引擎 exe 与模型件所在目录。",
+        // 2026-12-19 按模型段选引擎：两套引擎并存，各有一个目录 —— 段里写 `engine = main` 的走下面那一行，
+        // 没写（缺省 win）的照旧走这一行。两行都只登记路径，选哪一套由段级 `engine` 键说了算（壳不按目录猜）。
+        ValueRow(page, "引擎目录", "旧环引擎（段里 engine 缺省 = win）的 exe 与模型件所在目录。",
             _s.NinferDir, v => _s.NinferDir = v, pb: PathBtn.PickFolder);
+        ValueRow(page, "新引擎目录", "新主线引擎（段里 engine = main）的 exe 与它那几个 DLL 所在目录。",
+            _s.NinferDirMain, v => _s.NinferDirMain = v, pb: PathBtn.PickFolder);
         ValueRow(page, "空闲停服(分钟)", "多久没有请求就停服还显存。", _s.NinferIdleWin, v => _s.NinferIdleWin = v);
 
         GroupTitle(page, "维护");
         ValueRow(page, "更新源", "GitHub 的 releases 地址。", _s.NinferUpdateUrl, v => _s.NinferUpdateUrl = v);
+        // 2026-12-19：新主线引擎（段里 engine = main）走另一条链 —— 上游是独立的 GitHub 仓库（Release 里挂成套 zip）。
+        // 与旧环那条同一形状（网页或 api 地址都吃）；留空 = 不检查（两条链按段的 engine 各走各的）。
+        ValueRow(page, "新引擎更新源", "新主线引擎（段里 engine = main）的 GitHub 仓库地址，Release 里挂成套 zip。留空 = 不检查。",
+            _s.NinferMainUpdateUrl, v => _s.NinferMainUpdateUrl = v);
         _lblNinferVer = AboutRow(page, "版本", _main.NinferVersionForSettings(),
             openText: "更新…", onOpen: () => _main.OpenUpdateWindow(MainForm.NinferKey, this));
         // DEC-110⑤：这一枚补的是"备份有、入口没有"那笔账（原来那句"用上面那行退回旧 exe"指的是配置备份，名不副实）。

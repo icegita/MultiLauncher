@@ -268,6 +268,13 @@ public partial class MainForm
         nameof(Settings.MinP), nameof(Settings.PresencePenalty), nameof(Settings.RepeatPenalty),
         // DEC-242：qwen4 的草稿数同理（家 = strata_models.ini 该模型那一段），[Current] 里不留副本。
         nameof(Settings.Qwen4MtpSpec),
+        // Seppia（第四模块，2026-12-22）：模型路径/参数那一批的家在 seppia.ini，[Current] 只当界面载体。
+        nameof(Settings.SeppiaModelPath), nameof(Settings.SeppiaDrafterPath), nameof(Settings.SeppiaVisionPath),
+        nameof(Settings.SeppiaCtx), nameof(Settings.SeppiaKv), nameof(Settings.SeppiaEffort), nameof(Settings.SeppiaVision),
+        nameof(Settings.SeppiaExtraArgs),
+        nameof(Settings.SeppiaTemperature), nameof(Settings.SeppiaTopP), nameof(Settings.SeppiaTopK),
+        nameof(Settings.SeppiaMinP), nameof(Settings.SeppiaPresence), nameof(Settings.SeppiaRepeatPenalty),
+        nameof(Settings.SeppiaMaxBatch),
     };
 
     // DEC-092：这个函数现在**必须**写明这次落盘算不算"提交界面参数"（没有默认值 = 每个调用点都得表态）。
@@ -347,6 +354,17 @@ public partial class MainForm
                 // llama 的模式跟旧的全局模式（旧版两模块共用一个模式条）
                 if (!res.SawAutoStartStrata && _config.Current.AutoStartService) _config.Current.AutoStartStrata = true;
                 if (!res.SawLlamaRoute) _config.Current.LlamaRouteMode = _config.Current.WakeOnRequest;
+                // 2026-12-22：Seppia 默认自动启动（0.1.10 首启把 False 写进了 ini）—— 旧 ini 缺迁移标记时一次性升成 True；
+                // 标记键随下一次保存落盘，之后用户在设置页手动关掉就不会再被翻回来。
+                try
+                {
+                    if (!File.ReadAllText(ConfigPath).Contains("SeppiaAutoStartMigrated", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _config.Current.AutoStartSeppia = true;
+                        _config.Current.SeppiaAutoStartMigrated = true;
+                    }
+                }
+                catch { /* 读不动就不迁移，默认值仍按 Settings 走 */ }
             }
         }
         catch (Exception ex)

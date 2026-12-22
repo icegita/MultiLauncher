@@ -14,13 +14,15 @@ internal static partial class SelfTest
                 var waitS = MainForm.StatusTextForStrata(false, false, false, false, true);
                 var waitL = MainForm.StatusTextForLlama(false, "", true, false, false);
                 var waitN = MainForm.StatusTextForNinfer(false, "", false, false, true);
+                var waitP = MainForm.StatusTextForSeppia(false, "", false, false, false, true);
                 var lampOrange = MainForm.LightColor(MainForm.LightState.Orange);
-                Check("DEC-125④ 待机那句三页一字不差、且颜色 = 灯表那一档橙（DEC-101② 的 SteelBlue 按他点名作废）",
-                    waitS.Text == "● 待机 · 模型未加载" && waitL.Text == "● 待机 · 模型未加载" && waitN.Text == "● 待机 · 模型未加载"
+                Check("DEC-125④ 待机那句四页一字不差、且颜色 = 灯表那一档橙（DEC-101② 的 SteelBlue 按他点名作废）",
+                    waitS.Text == "● 待机 · 模型未加载" && waitL.Text == "● 待机 · 模型未加载"
+                    && waitN.Text == "● 待机 · 模型未加载" && waitP.Text == "● 待机 · 模型未加载"
                     && waitS.Color.ToArgb() == lampOrange.ToArgb() && waitL.Color.ToArgb() == lampOrange.ToArgb()
-                    && waitN.Color.ToArgb() == lampOrange.ToArgb()
+                    && waitN.Color.ToArgb() == lampOrange.ToArgb() && waitP.Color.ToArgb() == lampOrange.ToArgb()
                     && lampOrange.ToArgb() != System.Drawing.Color.SteelBlue.ToArgb(),
-                    $"{waitS.Text} / {waitS.Color} ｜ {waitL.Color} ｜ {waitN.Color}");
+                    $"{waitS.Text} / {waitS.Color} ｜ {waitL.Color} ｜ {waitN.Color} ｜ {waitP.Color}");
                 var lampTable = new[] { MainForm.LightColor(MainForm.LightState.Green), lampOrange,
                                         MainForm.LightColor(MainForm.LightState.Red), MainForm.LightColor(MainForm.LightState.Gray) };
                 var reachColors = new[] {
@@ -41,8 +43,15 @@ internal static partial class SelfTest
                         MainForm.StatusTextForNinfer(false, "", false, true, false).Color,
                         waitN.Color,
                         MainForm.StatusTextForNinfer(false, "", false, false, false).Color,
+                        MainForm.StatusTextForSeppia(true, "", false, false, false, false).Color,
+                        MainForm.StatusTextForSeppia(false, "加载中…", false, false, false, false).Color,
+                        MainForm.StatusTextForSeppia(false, "", true, true, false, false).Color,
+                        MainForm.StatusTextForSeppia(false, "", true, false, false, false).Color,
+                        MainForm.StatusTextForSeppia(false, "", false, true, false, false).Color,
+                        waitP.Color,
+                        MainForm.StatusTextForSeppia(false, "", false, false, false, false).Color,
                     };
-                Check("DEC-125④ 三页共 17 个可达状态的颜色全在灯表里（长出一个表外色 = 这条红 = 「不要使用新颜色」的机器版）",
+                Check("DEC-125④ 四页共 23 个可达状态的颜色全在灯表里（长出一个表外色 = 这条红 = 「不要使用新颜色」的机器版）",
                     reachColors.All(c => lampTable.Any(a => a.ToArgb() == c.ToArgb())),
                     string.Join(" ", reachColors.Select(c => c.Name)));
 
@@ -420,10 +429,25 @@ internal static partial class SelfTest
                         sfBar.AutoScrollMinAppliedForTest == needR,
                         $"min={sfBar.AutoScrollMinAppliedForTest} need={needR}");
                     sfBar.StatusBarMasterForTest.Checked = false;
-                    Check("DEC-130① 块藏起来时归零（页自己算的是对的，不许叠一个数上去）",
-                        sfBar.ScrollBottomLastNeedForTest == 0 && sfBar.AutoScrollMinAppliedForTest == 0,
+                    Check("DEC-130①/250 块藏起来时仍按整页真底补（不再归零——归零会把页底其它行也切掉）",
+                        sfBar.ScrollBottomLastNeedForTest > 0
+                        && sfBar.AutoScrollMinAppliedForTest == sfBar.ScrollBottomLastNeedForTest,
                         $"need={sfBar.ScrollBottomLastNeedForTest} min={sfBar.AutoScrollMinAppliedForTest}");
                     sfBar.StatusBarMasterForTest.Checked = true;
+                    // DEC-250（2026-12-22 他截图报「所有模块底部文字被遮挡、滚动条滚不下去」）：每一页都要补到真底
+                    var audits = new List<(string Name, int Bottom, int Need, int Min, int PadBottom)>();
+                    for (int pg = 0; pg < sfBar.TabCountForTest; pg++)
+                    {
+                        sfBar.ShowTabForTest(pg);
+                        audits.Add(sfBar.PageScrollAuditForTest(pg));
+                    }
+                    var badPages = audits.Where(a => a.Min < a.Bottom + a.PadBottom).ToList();
+                    Check("DEC-250 所有设置页的滚动范围都补到「最底子控件真底 + 页底留白」（底部文字不再被切）",
+                        audits.Count >= 6 && badPages.Count == 0,
+                        badPages.Count == 0
+                            ? string.Join("、", audits.Select(a => $"{a.Name}:{a.Min}>={a.Bottom + a.PadBottom}"))
+                            : string.Join("｜", badPages.Select(a => $"{a.Name}: min={a.Min} 需>={a.Bottom + a.PadBottom}")));
+                    sfBar.ShowTabForTest(0);
 
                     // ② 试做"胶囊/小卡片"（他点名"做胶囊/小卡片试试看"）：每格 = 一枚自画小卡片（底 Card、描边 Border、
                     //    圆角 6 逻辑）；格里的名字与复选垫卡片底色（还写 Window 就会用方角盖掉圆角）；内容左右各留 PadIn。
@@ -628,9 +652,9 @@ internal static partial class SelfTest
                 // 合成 Settings：三格开关全开、三模块全启用 → 闸放开该挂 3 格、闸上该挂 0 格。
                 // 为什么不只断真路径的证人位：那一条吃他的 ini（哪天把三枚开关都关掉就量不到东西 = 环境相关假红），
                 // 这一面把样本喂进去，与真路径那条配成两面（口径同 DEC-125② 那批"先喂样本再走真路径"）。
-                var autoAllOn = new Settings { AutoStartStrata = true, AutoStartLlama = true, AutoStartNinfer = true };
-                Check("DEC-147 这道闸挡的是整条路：按模块表重放，闸放开 = 三格全挂、闸上 = 一格都不挂",
-                    uiForm.CountAutoStartWiringForTest(autoAllOn, false) == 3
+                var autoAllOn = new Settings { AutoStartStrata = true, AutoStartLlama = true, AutoStartNinfer = true, AutoStartSeppia = true };
+                Check("DEC-147 这道闸挡的是整条路：按模块表重放，闸放开 = 四格全挂、闸上 = 一格都不挂",
+                    uiForm.CountAutoStartWiringForTest(autoAllOn, false) == 4
                     && uiForm.CountAutoStartWiringForTest(autoAllOn, true) == 0,
                     $"放开={uiForm.CountAutoStartWiringForTest(autoAllOn, false)} 闸上={uiForm.CountAutoStartWiringForTest(autoAllOn, true)}");
                 Check("DEC-147 自检这一趟真路径上一次都没挂上 Load（红/绿 = 把构造函数那句判据按回旧写法、这条必红）",
@@ -684,8 +708,8 @@ internal static partial class SelfTest
                 // 三个 needle 全**拆开拼**（BUG-066① 的先例：整串写在本文件里会被自己扫到 = 必假红）。
                 var abandonCallHits = CodeHits("MaybeUnloadAbandonedStarted(View(h.K" + "ey), tag");
                 var abandonHookHits = CodeHits("UnloadAbandonedStarted: tag" + " =>");
-                Check("DEC-165① 接线三处都在：网关那一处调用（1）+ 两族各一行实现（2）",
-                    (abandonCallHits is 1 or -1) && (abandonHookHits is 2 or -1),
+                Check("DEC-165① 接线都在：网关那一处调用（1）+ 三族各一行实现（3；2026-12-22 Seppia 第四模块同形状）",
+                    (abandonCallHits is 1 or -1) && (abandonHookHits is 3 or -1),
                     $"调用 {abandonCallHits} / 实现 {abandonHookHits}");
                 // DEC-167（第 45 轮只读审查 F2）：真去收了之后这一发当没发生过 —— **抛取消早退**，不 return port。
                 // 旧写法 return port：网关继续把请求转发给"刚被收掉"的上游（UiPost 异步落盘，与 ConnectAsync 竞态），

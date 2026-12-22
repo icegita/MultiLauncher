@@ -277,6 +277,17 @@ internal static partial class SelfTest
         catch { return (null, Array.Empty<byte>()); }
     }
 
+    /// <summary>Seppia 家底快照（真件 = data\config\seppia\seppia.ini；自检期间路径已改道）。</summary>
+    static (string? path, byte[] bytes) SnapshotSeppiaIni()
+    {
+        try
+        {
+            var p = MainForm.DefaultSeppiaIniPath();
+            return File.Exists(p) ? (p, File.ReadAllBytes(p)) : (null, Array.Empty<byte>());
+        }
+        catch { return (null, Array.Empty<byte>()); }
+    }
+
     /// <summary>DEC-138（E-10）的地板：跑出来的条数少到这个数以下，几乎不可能是"正常少几条"，
     /// 只可能是那条巨型 try 中途抛了、后面一整块没跑 —— 这种情况必须红，不许末行照样 ALL PASS。
     /// 数 = 本批基线（DEC-138 那一趟实测 890 条）减 40（AGENTS 与排期表记的基线只许往上抬；抬判据时把这个数一起抬）。</summary>
@@ -408,7 +419,31 @@ internal static partial class SelfTest
     //   版本落点两向、根目录残留优先、更新校验包内身份）。
     // 2026-11-25（DEC-230 追加：Hy4-Flash 实测不好用、配置已剔除，hy4 那 6 条判据随功能一起删掉 —— 他的原话
     //   「后续没有继续使用 hy4 的想法，相关部分都删掉」）。基线回到 1,203 条，地板 = 1,203 − 49 = 1,154。
-    internal const int ChecksFloor = 1175;   // 2026-12-16 移除 Ninfer WSL 后端：删去 WSL 更新链/扫描/方块那批用例，
+    internal const int ChecksFloor = 1243;   // 2026-12-23 第六轮（Seppia 日志 chat+perf 合并：SeppiaLogMerger 配对，新增 S-23~S-23e 共 5 条）：
+                                             //   基线 1,280（1,275 + 5），实测 1,278~1,280 条（GitHub 联网用例会抖 1~2 条），
+                                             //   地板沿用「基线减 37」= 1,243。
+                                             //   —— 上一轮 DEC-255：基线 1,275，地板 1,238。
+    // 2026-12-19 第四轮（新主线引擎接上 GitHub 仓库 sss-ninfer-4080s）：新增 10 条
+                                          //   （㉓-1 版本行与另两套引擎同一族 / ㉓-2 包白名单 / ㉓-3 包规划 /
+                                          //    ㉓-4 发布解析（挑最新带 zip 的）/ ㉓-5 已安装判据（tag 要对上 exe sha）/
+                                          //    ㉓-6 无记账时的时间粗判（不静默降级）/ ㉓-7 更新源三态 / ㉓-8 整套备份那一格 /
+                                          //    ㉓-9 报价按引擎分派 / ㉓-10 设置页那一行），
+                                          //   实测 1,238 条（GitHub 那几条联网用例会抖 1~2 条），地板沿用「基线减 37」= 1,201。
+                                          //   2026-12-19 追加 ⑳-5b（main 段 --no-thinking × --default-reasoning-effort 互斥护栏）
+                                          //   → 基线 1,239 条，地板 = 1,239 − 37 = 1,202。
+    // 2026-12-19 第三轮（上下文快速选档 128K/256K/512K/1M）：新增 4 条
+                                          //   （㉒-1 选档真填值 / ㉒-2 四档与 tag 齐 / ㉒-3 手填自定义不被改写 /
+                                          //    ㉒-4 入口是框内箭头、下拉停在画外不占格），基线 1,223 → 1,228，地板 1,191；
+                                          //   同日补 ㉑-5「并发数进脏判定，改了就点亮保存」→ 1,229，地板 1,192。
+    // 2026-12-19 第二轮（main 显存账 + 并发数那一格）：新增 4 条（㉑-1 按模型分别算、
+                                          //   ㉑-2 并发数只归 main 的 argv 分派、㉑-3 写回分派、㉑-4 高级区那一格只 main 出面），
+                                          //   基线 1,219 → 1,223，地板 1,183 → 1,187。
+    // 2026-12-19 Ninfer 按模型段选引擎（旧环 + 新主线并存）：
+                                          //   新增 8 条（⑳-0 用例前提 + ⑳-1 老段逐字不变 / ⑳-2 main 段目录与 exe 且不注环 env /
+                                          //   ⑳-3 engine 不进命令行且三枚新布尔不折裸值 / ⑳-4 main 的 kv-capacity ≥ max-context /
+                                          //   ⑳-5 Legacy 与 Main 护栏分派 / ⑳-6 engine 值读写 / ⑳-7 版本行跟着段切），
+                                          //   基线 1,211 → 1,219，地板 1,175 → 1,183（沿用"基线减 36"那一档余量）。
+    // 沿革（往下都是历史）：2026-12-16 移除 Ninfer WSL 后端：删去 WSL 更新链/扫描/方块那批用例，
                                           // 基线回落约 1,214 条（随联网浮动），地板按新基线留余量 = 1,150
                                           // DEC-246（同日）引擎版本来源与升级通道（读在用组件引擎 + strata.py update）：
                                           // 新增 25 条（版本解析 / 定位穷举 / 两份 JSON 解析 / 收尾文案两态），基线 1,188 → 1,213，地板 1,150 → 1,175

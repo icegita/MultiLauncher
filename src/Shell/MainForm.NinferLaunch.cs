@@ -131,6 +131,29 @@ public partial class MainForm
         return Math.Round(weights + pool, 1);
     }
 
+    /// <summary>新主线引擎（engine = main）的显存估算（GiB）。与旧环那套 <see cref="NinferGpuNeedGiB"/> 是两本账 ——
+    /// 那本按"设备池 × 132 KiB/token"算（KV 全在显存里），这本按新引擎的真实分层算：
+    /// 权重（真实件字节）+ 显存里那一截 KV（`kv-resident`，没写 = `kv-capacity`）+ 固定开销 + 上下文项 + 并发项。
+    ///
+    /// 系数由本机实测校准（2026-12-19 两次实跑的 nvidia-smi 与引擎自己那两行）：
+    /// · **权重 = 件字节 × 0.95**：两件同一条比值（IQ3 16,664,392,960 B → 引擎报 weights 14.6 GiB；
+    ///   IQ4 22,050,863,360 B → 19.6 GiB），所以壳只用件字节就能按模型算出权重那一块；
+    /// · 固定开销 4.0 GiB = state 0.87 + workspace 1.9~2.8 + CUDA Graphs 0.1 + CUDA 上下文约 0.7（IQ3 512K c1 实测：
+    ///   件 15.52 GiB × 0.95 + 4.0 ≈ 18.8 GiB，nvidia-smi 实占 18.96 GiB）；
+    /// · KV 每 token 4.9 KiB = 512K 档 `kv-resident` 32,768 → 524,288 的 free 差 2.28 GiB ÷ 491,520 token；
+    /// · 上下文每翻一倍 512K 加 1.4 GiB（512K → 1M 的 free 差）；
+    /// · 每多一路并发加 1.0 GiB（state 与 workspace 逐序列各一份）。
+    /// **这是估算、不是实测**：用途只有一个 —— 别在别的模型占着卡时硬起一件；段里写了 `gpu-need-gib`
+    /// 仍以那一份实测读数为准（见 NinferNeedGiBFor）。</summary>
+    internal static double NinferMainGpuNeedGiB(long artifactBytes, long kvResidentTokens, long ctxTokens, int concurrency)
+    {
+        double weights = artifactBytes > 0 ? artifactBytes / 1073741824.0 * 0.95 : 14.5;   // 件量不到 = 按 14.5 GiB 占位
+        double kv = kvResidentTokens > 0 ? kvResidentTokens * 4.9 / 1048576.0 : 0;
+        double ctxTerm = ctxTokens > 0 ? 1.4 * Math.Max(0, ctxTokens / 524288.0 - 1) : 0;
+        double seq = Math.Max(0, concurrency - 1) * 1.0;
+        return Math.Round(weights + kv + 4.0 + ctxTerm + seq, 1);
+    }
+
     /// <summary>谁在占着显存：壳自己知道的进程点名，剩下的算"别的东西"（本机实测逐进程查询回 [N/A]，
     /// 所以不硬凑一份进程清单，只说得出名字的那几个）。</summary>
     string NinferOccupants()
@@ -139,7 +162,40 @@ public partial class MainForm
         if (_process is { HasExited: false }) list.Add("Strata 服务（PID " + _process.Id + "）");
         if (_llamaProcess is { HasExited: false }) list.Add("llama-server（PID " + _llamaProcess.Id + "）");
         if (_ninferProcess is { HasExited: false } && !_ninferProcess.HasExited) list.Add("Ninfer 另一件（PID " + _ninferProcess.Id + "）");
+        if (_seppiaProcess is { HasExited: false }) list.Add("Seppia 的引擎（PID " + _seppiaProcess.Id + "）");
         return string.Join("、", list);
+    }
+
+    // ---------------- 按段选引擎：目录 / exe / 启动计划（2026-12-19） ----------------
+
+    /// <summary>这一段用哪个引擎目录：win（缺省）= 设置页「引擎目录」（旧环引擎那一份），
+    /// main = 「新引擎目录」（新主线引擎）。空串 = 设置里没填，调用方按"找不到引擎可执行"报。</summary>
+    internal static string NinferDirFor(Settings s, string engine) =>
+        string.Equals((engine ?? "").Trim(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase)
+            ? (s.NinferDirMain ?? "").Trim()
+            : (s.NinferDir ?? "").Trim();
+
+    /// <summary>引擎可执行的实际路径（按段 engine 取目录与 exe 名；目录不在 = 空串）。
+    /// 与起服务同一判据 —— 版本行也走它，别在两处各拼一次。</summary>
+    internal static string NinferExePathFor(Settings s, string engine)
+    {
+        var dir = NinferDirFor(s, engine);
+        if (dir.Length == 0 || !Directory.Exists(dir)) return "";
+        return Path.Combine(dir, NinferExeNameFor(engine, dir));
+    }
+
+    /// <summary>这一段起服务的那一份计划（纯函数：engine / 目录 / exe / argv / 要不要注入环环境变量）。
+    /// 真入口（<see cref="StartNinferServer"/>）与自检共用它 —— 判据喂样本就能穷举，
+    /// 不必为了验"exe 取自哪个目录"真起一个引擎进程。<c>WorkingDirectory</c> 恒等于 <c>Dir</c>
+    /// （新 exe 的 DLL 只从 exe 所在目录加载，这也是把 exe 拷进 <c>engine\main\</c> 的原因）。</summary>
+    internal readonly record struct NinferLaunchPlan(string Engine, string Dir, string ExePath, bool InjectRingEnv, List<string> Argv);
+
+    internal static NinferLaunchPlan NinferPlanFor(Settings s, NinferIni.Section sec, string argv)
+    {
+        var engine = NinferIni.EngineOf(sec);
+        var dir = NinferDirFor(s, engine);
+        var exe = dir.Length == 0 ? "" : Path.Combine(dir, NinferExeNameFor(engine, dir));
+        return new NinferLaunchPlan(engine, dir, exe, engine != NinferIni.EngineMain, NinferWinArgv(sec.File, argv));
     }
 
     // ---------------- 起前护栏（拒绝启动并说明；一条不达标就不起进程） ----------------
@@ -155,8 +211,14 @@ public partial class MainForm
     internal string? NinferPreflight(NinferIni.Section sec, Settings s, string backend, IReadOnlyList<string>? argvTokens = null,
                                      string? gpuVerdict = null, bool gpuProbed = false)
     {
+        // 2026-12-19 按段选引擎：这一段的 engine 决定后面哪几条判据参加（win = 旧环，一字未改；main = 新主线引擎）
+        var engine = NinferIni.EngineOf(sec);
+        var isMain = string.Equals(engine, NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase);
         var tokens = NinferIni.Split(sec.Args);
         var final = argvTokens ?? tokens;
+        // ⓪ engine 值本身：非法值视为这一段不可启动（它决定 exe / 目录 / 环境变量，猜一个就等于起错引擎）
+        if (!NinferIni.IsValidEngine(engine))
+            return $"段 [{sec.Name}] 的 engine = {engine} 认不出：" + NinferIni.EngineProblemText + "。";
         var banned = NinferIni.FindBanned(final);
         // DEC-136（C-1）：以前判的是 `tokens`（段里的模板）。附加参数挂在**实际那一把**命令行末尾（DEC-107③
         // 给它开格子的全部理由就是"护栏判的是最终 argv，进不了盲区"），所以禁用旗标也必须判 final ——
@@ -165,41 +227,57 @@ public partial class MainForm
             return "模板里有这条环禁用的旗标：" + string.Join(" / ", banned) +
                    "\n\n上游文档点名这些一加就出问题（--disk-cache 这一代根本不存在；--disk-kv-* 会预分配整块文件）。把段里那几枚删掉再起。";
         // ① --max-shared-prefixes 0 必须在**命令行**上（缺了 = 超池逐字节重发会把实例打砖、此后全 503）；壳不自作主张追加
-        if (!string.Equals(NinferIni.FlagValue(final, "max-shared-prefixes"), "0", StringComparison.Ordinal))
+        // 这条只归旧环（main 段的引擎没有环，默认值 = max(mc,7)，非 0 是正常写法 —— 见 NinferIni.ArgvProblem）
+        if (!isMain && !string.Equals(NinferIni.FlagValue(final, "max-shared-prefixes"), "0", StringComparison.Ordinal))
             return "这一把命令行里没有 `--max-shared-prefixes 0`（或不是 0）。\n\n" +
                    "这条环缺了它会超池逐字节重发、把实例打砖（此后全部 503），所以壳不替你追加 —— " +
                    "请在段里补上这一枚（DEC-107 起界面上不再有这一格）。";
-        // ①b 其余三条数值上限（照**命令行**判：界面上的格子与段里透传的值都要算）
+        // ①b 其余数值上限（照**命令行**判：界面上的格子与段里透传的值都要算；按 engine 分派）
         {
-            var cap = NinferIni.ArgvProblemWin(final);
+            var cap = NinferIni.ArgvProblem(engine, final);
             if (cap is not null) return cap;
         }
+        // ①c main 专用：`--no-thinking` × `--default-reasoning-effort` 互斥（2026-12-19 实跑：引擎 exit 1，
+        //    壳这边此前拦不住 —— 段里那枚原样透传、界面这枚按界面值追加，两处各走各的）
+        if (NinferIni.ThinkingConflictProblem(engine, final) is { } thinkProblem) return thinkProblem;
         // 段里允许只写叶子名（相对引擎目录）→ 与扫描那侧走同一个解析口，先归一成绝对路径。
         // 不这么做的话 ② 会误报"找不到模型件"，而下面位置参数那条也会把叶子名喂给引擎。
-        sec.File = NinferWinArtifactPath(s, sec.File);
+        sec.File = NinferWinArtifactPath(s, sec.File, engine);
         // ② 件在不在（本地判）
         if (!File.Exists(sec.File))
-            return "找不到模型件：" + sec.File + "\n\n引擎目录对不对？到设置页 Ninfer 节「引擎目录」里核对。";
+            return "找不到模型件：" + sec.File + "\n\n引擎目录对不对？到设置页 Ninfer 节" +
+                   (isMain ? "「新引擎目录」里核对。" : "「引擎目录」里核对。");
         // ③ 逐格数值校验（非法值 = 拒绝启动并说明，口径 DEC-086：护栏只换时机不换结论）
-        foreach (var f in UiFlagsFor(backend))
+        foreach (var f in UiFlagsFor(backend, engine))
         {
             var v = NinferUiValue(f, s, backend);
-            var bad = NinferIni.ValueProblem(f, v, backend);
+            var bad = NinferIni.ValueProblem(f, v, backend, engine);
             if (bad is not null) return "界面上「" + f + "」这一格：" + bad;
         }
-        // ④ 上下文 > 设备池（环靠主机池补足，池子比上下文还大 = 摆位没有意义）。
-        if (CtxVsPoolProblem(backend, s.NinferCtx, s.NinferPool) is { } poolProblem) return poolProblem;
+        // ③b main 专用：kv-capacity 必须 ≥ max-context（新引擎的硬校验；旧环那边是反方向的 ④）
+        if (NinferIni.KvCapacityVsContextProblem(engine, s.NinferCtx, s.NinferPool) is { } capProblem) return capProblem;
+        // ④ 上下文 > 设备池（环靠主机池补足，池子比上下文还大 = 摆位没有意义）。旧环专用。
+        if (!isMain && CtxVsPoolProblem(backend, s.NinferCtx, s.NinferPool) is { } poolProblem) return poolProblem;
         // ⑤ swift 件 × 行粒度 KV = 静默答错（起前点名，别等模型开口）
         if (s.NinferModel.Contains("swift", StringComparison.OrdinalIgnoreCase)
             && NinferIni.IsRowGranularKv(s.NinferKvDtype))
             return $"件 {s.NinferModel} 不能配行粒度 KV（{s.NinferKvDtype}）：实测会**静默答错**，不是报错。" +
                    "把「KV 精度」改回 k8v4，或换一件。";
-        // ⑥ 起前算数（主机池页数 + 设备池页数 ≥ 逻辑上下文页数）
-        var math = NinferIni.HostPages(s.NinferCtx, s.NinferPool, s.NinferHostKib, s.NinferKvDtype);
-        if (math.Checked && math.HaveHostKib < math.NeedHostKib)
-            return "主机池不够：" + math.Text + "\n\n把「主机缓存」加大，或把上下文/设备池改小。";
-        if (math.Checked) LogN("$ 起前算数：" + math.Text + " → 够");
-        else LogN("$ 起前算数：这一档（" + s.NinferKvDtype + "）包文档没给页数换算，这条不判");
+        // ⑥ 起前算数（主机池页数 + 设备池页数 ≥ 逻辑上下文页数）。旧环专用 —— 环在 main 那套引擎里已经删掉，
+        //    这条不等式对新引擎不成立（它的 KV 主体在 pinned 主机内存、由 kv-resident / kv-capacity 自己分层）。
+        if (isMain)
+        {
+            LogN("$ 起前算数：engine=main（新主线引擎没有环）—— 页数不等式与显存账这两条壳不判，" +
+                 "KV 分层与显存由引擎自己算（不够它会 FATAL 并点名）");
+        }
+        else
+        {
+            var math = NinferIni.HostPages(s.NinferCtx, s.NinferPool, s.NinferHostKib, s.NinferKvDtype);
+            if (math.Checked && math.HaveHostKib < math.NeedHostKib)
+                return "主机池不够：" + math.Text + "\n\n把「主机缓存」加大，或把上下文/设备池改小。";
+            if (math.Checked) LogN("$ 起前算数：" + math.Text + " → 够");
+            else LogN("$ 起前算数：这一档（" + s.NinferKvDtype + "）包文档没给页数换算，这条不判");
+        }
         // ⑧ 显存账（放最后：要拉一次 nvidia-smi）。DEC-097②：没有「不拦」这一档了 ——
         //    人点按钮这一路恒当场拒绝并点名（reject 已经覆盖"我不想排队"，off 只是给自己配一个静默 OOM 开关）。
         var need = NinferNeedGiBFor(sec.Name);
@@ -219,8 +297,9 @@ public partial class MainForm
     /// 件路径是**位置参数**（引擎按 argv[1] 读），不写进段里的 args。</summary>
     internal string BuildNinferArgvLine(NinferIni.Section sec, Settings s, string backend, int enginePort)
     {
-        var edits = NinferEditsFromUi(s, backend);
-        var argv = NinferIni.Build(sec.Args, UiFlagsFor(backend).ToList(), edits,
+        var engine = NinferIni.EngineOf(sec);        // 2026-12-19：main 段多一枚并发数归壳管
+        var edits = NinferEditsFromUi(s, backend, engine);
+        var argv = NinferIni.Build(sec.Args, UiFlagsFor(backend, engine).ToList(), edits,
             ShellOwnedNinferFlags(sec, s, backend, enginePort));
         // DEC-107：附加参数挂在最后 —— 它进的是上面那一把"实际命令行"，起前护栏（NinferPreflight 收到的是
         // NinferIni.Split(argv)）因此看得见它，不存在"从附加参数里绕过护栏"的缝。

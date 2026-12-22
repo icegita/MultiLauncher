@@ -34,12 +34,20 @@ internal static class ModuleRegistry
         Description: "Ninfer 引擎模块：单后端（WIN），2026-12-16 起 WSL 后端已移除。",
         Enabled: s => s.EnableNinfer, SetEnabled: (s, v) => s.EnableNinfer = v);
 
-    internal static readonly LauncherModule[] All = { Strata, Llama, Ninfer };
+    // 第四个模块 = Seppia（2026-12-22）：外部裸机 C++20/CUDA 推理引擎，壳只拉起 F:\Seppia\bin\seppia.exe，
+    // 不把它的代码/二进制打进仓库。只支持一个固定模型档；对外 model-id 与壳里显示一致 = 档名。
+    internal static readonly LauncherModule Seppia = new(
+        Key: "seppia", DisplayName: "Seppia",
+        Description: "Seppia 外部引擎：Qwen4 模型，OpenAI/Anthropic API。",
+        Enabled: s => s.EnableSeppia, SetEnabled: (s, v) => s.EnableSeppia = v);
+
+    internal static readonly LauncherModule[] All = { Strata, Llama, Ninfer, Seppia };
 
     internal static bool StrataEnabled(Settings s) => s.EnableStrata;
     internal static bool LlamaEnabled(Settings s) => s.EnableLlama;
     internal static bool NinferEnabled(Settings s) => s.EnableNinfer;
-    internal static bool AnyEnabled(Settings s) => StrataEnabled(s) || LlamaEnabled(s) || NinferEnabled(s);
+    internal static bool SeppiaEnabled(Settings s) => s.EnableSeppia;
+    internal static bool AnyEnabled(Settings s) => StrataEnabled(s) || LlamaEnabled(s) || NinferEnabled(s) || SeppiaEnabled(s);
 
     // ini 被手改成「全关」时的启动兜底（DEC-025：至少启用一个）：兜底启用 Strata（本项目主模块）。
     // 返回 true = 真的兜了底；调用方写一行日志明说。不额外回写 ini——下次正常保存自然带上。

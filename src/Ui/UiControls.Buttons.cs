@@ -39,12 +39,19 @@ internal sealed class RoundedTextBox : Control
 
     public TextBox Inner => _box;
 
+    /// <summary>右端内侧画一枚「▾」并把内层输入框让出那一截（默认关 = 其余格子一个字不变）。
+    /// 2026-12-19（他点名「下拉不要新占用位置」）：「上下文」那格的档位入口就借这一截 ——
+    /// 控件宽度不变、显示仍是家底原值（262144），点那一截弹四档，不新增格子也不加宽。</summary>
+    public bool ShowDropArrow;
+    public int ArrowHotWidth => UiTheme.S(this, 20);
+
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
         int padX = UiTheme.S(this, 8);
         int h = _box.PreferredHeight;
-        _box.SetBounds(padX, Math.Max(0, (Height - h) / 2), Math.Max(1, Width - padX * 2), h);
+        int right = ShowDropArrow ? ArrowHotWidth - UiTheme.S(this, 4) : 0;
+        _box.SetBounds(padX, Math.Max(0, (Height - h) / 2), Math.Max(1, Width - padX * 2 - right), h);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) => e.Graphics.Clear(Backdrop);
@@ -60,6 +67,18 @@ internal sealed class RoundedTextBox : Control
         g.FillPath(brush, path);
         using var pen = new Pen(BorderColor, 1f);
         g.DrawPath(pen, path);
+        // 右端那枚 ▾（矢量两笔，不用字形 —— 字体里的箭头会被当 emoji 画，项目里其他图形都这么画）
+        if (ShowDropArrow)
+        {
+            int cx = Width - ArrowHotWidth / 2 - UiTheme.S(this, 2);
+            int cy = Height / 2;
+            int half = UiTheme.S(this, 4), dy = UiTheme.S(this, 2);
+            using var ink = new Pen(UiTheme.TextMuted, 1.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLines(ink, new[]
+            {
+                new Point(cx - half, cy - dy), new Point(cx, cy + dy), new Point(cx + half, cy - dy),
+            });
+        }
     }
 }
 

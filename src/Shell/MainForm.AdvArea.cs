@@ -90,6 +90,12 @@ public partial class MainForm
             "只有这三档；auto 与 17,920 以下一律拒绝启动（超池逐字节重发会把实例打砖）");
         AddAdv(_advNinfer, "主机缓存", _cboNinferHostKib, "内存里钉住的主机 KV 池（--host-kv-mib）。" +
             "大于 16,384 拒绝：256K 内实测无收益、纯吃内存");
+        // 2026-12-19：并发数只在**新主线引擎**（engine = main）的段出面 —— 旧环那代硬拒 mc>1（环只能一序列），
+        // 给了格子就是给陷阱；旧段照旧"旗标从段里原样透传、界面不出面"。出面与否由 `_ninferEngine`（换段时刷新）定。
+        AddAdv(_advNinfer, "并发数", _txtNinferConcurrency,
+            "同时接几条请求（--max-concurrency）。只在新主线引擎（engine = main）的段出面：旧环那代硬拒 >1。"
+            + "c 路时 --kv-capacity 要按「单序列上下文 × c」写（512K 两路 = 1048576），显存估算也按 c 路加账",
+            () => string.Equals(_ninferEngine, NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase));
         AddAdv(_advNinfer, "输出上限", _txtNinferMaxTokens, "单次回复的 token 上限（--default-max-tokens）；思考 token 也计入。必须 > 0 才会写进命令行");
         _advNinferToggles.Add(("草稿头模式", _swNinferLmHead,
             "勾选 = 剪枝 + Q4 优化草稿头（draft 快、接受率略低）；取消 = 主模型完整 lm-head 出草稿（接受率更高、draft 略慢）。" +
@@ -116,14 +122,29 @@ public partial class MainForm
         _advLlamaToggles.Add(("flash-attn", _swFlashAttn,
             "写进选中模型那一段的 flash-attn（没写的那一段就用全局值）；量化 KV 要靠它才省显存", null));
 
+        // —— Seppia 一套（第四模块，2026-12-22）：共有 = 采样六格 + 视觉开关；独有 = 并发数（--max-batch）——
+        _advSeppia.BackColor = UiTheme.Card;
+        AddAdv(_advSeppia, "temperature", _txtSeppiaTemperature, "服务级默认温度（--temperature [0,2]）；留空 = 不写，用引擎默认");
+        AddAdv(_advSeppia, "top-p", _txtSeppiaTopP, "服务级默认 top-p（--top-p (0,1]）；留空 = 不写");
+        AddAdv(_advSeppia, "top-k", _txtSeppiaTopK, "服务级默认 top-k（--top-k 整数，0 = off）；留空 = 不写");
+        AddAdv(_advSeppia, "min-p", _txtSeppiaMinP, "服务级默认 min-p（--min-p [0,1]）；留空 = 不写");
+        AddAdv(_advSeppia, "presence-penalty", _txtSeppiaPresence, "服务级默认 presence-penalty（--presence-penalty [-2,2]）；留空 = 不写");
+        AddAdv(_advSeppia, "repeat-penalty", _txtSeppiaRepeatPenalty, "服务级默认 repeat-penalty（--repeat-penalty >0，1 = off）；留空 = 不写");
+        AddAdv(_advSeppia, "并发数", _txtSeppiaMaxBatch, "同时接几条请求（--max-batch，1-16，默认 1）。本机实测 8 路合计约 833 tok/s；" +
+            "所有并发槽共享 --ctx 这个 KV 池（2×256K / 8×64K 平均可，8×256K 不行）");
+        _advSeppiaToggles.Add(("视觉", _swSeppiaVision,
+            "开 = 传 --vision 与 --quant vision=w4a8；关 = 两样都不传，也不检查 mmproj 文件", null));
+
         _advStrata.Dock = DockStyle.Top;
         _advLlama.Dock = DockStyle.Top;
         _advNinfer.Dock = DockStyle.Top;
+        _advSeppia.Dock = DockStyle.Top;
+        _advHost.Controls.Add(_advSeppia);
         _advHost.Controls.Add(_advNinfer);
         _advHost.Controls.Add(_advLlama);
         _advHost.Controls.Add(_advStrata);
 
-        foreach (var host in new[] { _advStrata, _advLlama, _advNinfer })
+        foreach (var host in new[] { _advStrata, _advLlama, _advNinfer, _advSeppia })
         {
             var h = host;
             h.Layout += (_, _) =>
@@ -135,6 +156,7 @@ public partial class MainForm
         _advStrata.Height = AdvLayout(_advStrata);
         _advLlama.Height = AdvLayout(_advLlama);
         _advNinfer.Height = AdvLayout(_advNinfer);
+        _advSeppia.Height = AdvLayout(_advSeppia);
     }
 
     void AddAdv(Panel host, string label, Control ctl, string tip, Func<bool>? shown = null)
@@ -176,6 +198,7 @@ public partial class MainForm
     readonly List<AdvItem> _advStrataItems = new();
     readonly List<AdvItem> _advLlamaItems = new();
     readonly List<AdvItem> _advNinferItems = new();
+    readonly List<AdvItem> _advSeppiaItems = new();
 
     int AdvLayout(Panel host)
     {
@@ -281,9 +304,11 @@ public partial class MainForm
         Probe("strata", _advStrataItems);
         Probe("llama", _advLlamaItems);
         Probe("ninfer", _advNinferItems);
+        Probe("seppia", _advSeppiaItems);
         ProbeSw("strata", _advStrataToggles);
         ProbeSw("llama", _advLlamaToggles);
         ProbeSw("ninfer", _advNinferToggles);
+        ProbeSw("seppia", _advSeppiaToggles);
         return list;
     }
 
@@ -295,11 +320,12 @@ public partial class MainForm
     {
         var list = new List<(string, int, int, int)>();
         foreach (var (label, sw, _, shown) in _advStrataToggles.Concat(_advLlamaToggles).Concat(_advNinferToggles)
+                                                    .Concat(_advSeppiaToggles)
                                                     .Where(t => t.Shown?.Invoke() ?? true))
         {
             var host = sw.Parent;
             var lb = sw.Tag as Label;
-            if (host is null || lb is null || host.Height <= RowH)
+            if (host is null || lb is null || host.Height < RowH)
             {
                 list.Add((label, int.MinValue, int.MinValue, int.MinValue));   // 没排版：交给断言报错
                 continue;

@@ -54,12 +54,18 @@ public partial class MainForm
     }
 
     /// <summary>按当前后端把那几只下拉的项表换一遍，并重新选中当前值。
-    /// DEC-107：投机方式 / 投机深度不再是下拉（改输入框，赋值在 RefreshNinferBackendUi 与 ApplySettings 里）。</summary>
-    internal static List<DarkItem> NinferItemsFor(string flag, string backend) => flag switch
+    /// DEC-107：投机方式 / 投机深度不再是下拉（改输入框，赋值在 RefreshNinferBackendUi 与 ApplySettings 里）。
+    /// 2026-12-19 起按**段级 engine** 分派：main 的 KV 档补回 `rk4v4`；`kv-capacity` 在 main 不是"三档设备池"
+    /// （容量必须跟着 max-context 走，实测档位 256K/512K/1M 各不相同）→ 项表只留空白档，
+    /// 段里写着的那一个值由 `SelectWithFallback` 补成一项照常显示、照常回写（不静默丢；
+    /// 要换别的值目前只能改段里那一行 —— 与"家底归他手编"同一条口径）。</summary>
+    internal static List<DarkItem> NinferItemsFor(string flag, string backend, string engine = NinferIni.EngineWin) => flag switch
     {
         "reasoning" => NinferSelectItems(NinferIni.EffortsFor(backend)),
-        "kv"        => NinferSelectItems(NinferIni.KvDtypesFor(backend)),
-        "pool"      => NinferSelectItems(NinferIni.WinPools),
+        "kv"        => NinferSelectItems(NinferIni.KvDtypesForEngine(engine)),
+        "pool"      => string.Equals((engine ?? "").Trim(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase)
+                           ? NinferSelectItems(Array.Empty<string>())
+                           : NinferSelectItems(NinferIni.WinPools),
         "prefill"   => NinferSelectItems(NinferIni.WinPrefills),
         "hostkib"   => NinferSelectItems(NinferIni.WinHostKib),
         _ => NinferSelectItems(Array.Empty<string>()),
@@ -67,13 +73,35 @@ public partial class MainForm
 
     /// <summary>把 Ninfer 页的下拉项表按当前档表重设一遍，再按 Settings 里的当前值重新选中。
     /// 2026-12-16 起单后端，不再有方块翻面与整套换视图 —— 这一支只在启动时 / 设置页保存时走一次。</summary>
+    /// <summary>当前选中那一段归哪套引擎的**缓存位**（换段时由 <see cref="RefreshNinferBackendUi"/> 刷）。
+    /// 高级区排版会反复问"并发数那一格出不出面"，不能每次排版都去读一遍家底文件（resize 也走排版）。
+    /// 初值 = win（老家底缺省）。</summary>
+    internal string _ninferEngine = NinferIni.EngineWin;
+
+    /// <summary>自检接缝：钉住"当前段是哪个引擎"再排版一次，用来验并发数那一格只在该出面时出面。</summary>
+    internal void SetNinferEngineForTest(string engine)
+    {
+        _ninferEngine = engine;
+        RelayoutNinferAdv();
+        ShowAdvancedForActiveModule();
+    }
+    internal string NinferEngineForTest => _ninferEngine;
+
+    /// <summary>按 `_ninferEngine` 重摆一次 Ninfer 高级区。**必须直接调 AdvLayout**：只把面板高度设一遍
+    /// 在"高度没变"时不会触发 Layout 事件 = 并发数那一格换段后仍留在画外（换段不改行数的那一档正是如此）。</summary>
+    void RelayoutNinferAdv() => _advNinfer.Height = AdvLayout(_advNinfer);
+
     void RefreshNinferBackendUi()
     {
-        _cboNinferReasoning.SetItems(NinferItemsFor("reasoning", ActiveBackend));
-        _cboKvNinfer.SetItems(NinferItemsFor("kv", ActiveBackend));
-        _cboNinferPool.SetItems(NinferItemsFor("pool", ActiveBackend));
-        _cboNinferPrefill.SetItems(NinferItemsFor("prefill", ActiveBackend));
-        _cboNinferHostKib.SetItems(NinferItemsFor("hostkib", ActiveBackend));
+        // 项表跟着**当前选中那一段**的 engine 走（换段 = 换这套表；main 的 KV 档多一枚 rk4v4）
+        var engine = NinferEngineOfCurrentSelection();
+        _ninferEngine = engine;      // 高级区"并发数那一格出不出面"读的就是这一位（见 AdvArea）
+        RelayoutNinferAdv();         // 这一位变了要立刻重摆（否则那一格停在上一次的出面/藏起状态）
+        _cboNinferReasoning.SetItems(NinferItemsFor("reasoning", ActiveBackend, engine));
+        _cboKvNinfer.SetItems(NinferItemsFor("kv", ActiveBackend, engine));
+        _cboNinferPool.SetItems(NinferItemsFor("pool", ActiveBackend, engine));
+        _cboNinferPrefill.SetItems(NinferItemsFor("prefill", ActiveBackend, engine));
+        _cboNinferHostKib.SetItems(NinferItemsFor("hostkib", ActiveBackend, engine));
         SetNinferReasoning(_config.Current.NinferEffort);
         SelectWithFallback(_cboKvNinfer, _config.Current.NinferKvDtype);
         SelectWithFallback(_cboNinferPool, _config.Current.NinferPool);

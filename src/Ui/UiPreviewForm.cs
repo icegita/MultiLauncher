@@ -157,6 +157,13 @@ internal sealed partial class UiPreviewForm : Form
             if (File.Exists(realNinfer))
                 File.Copy(realNinfer, Path.Combine(probeNinfer, MainForm.NinferIniFileName), overwrite: true);
             MainForm.UseTempNinferHomeForTest(probeNinfer);
+            // 2026-12-22：第四模块 Seppia 同一道护栏（出图台建 MainForm 会 EnsureSeppiaIni）
+            var probeSeppia = MainForm.Scratch("uiprobe-seppia");
+            Directory.CreateDirectory(probeSeppia);
+            var realSeppia = MainForm.DefaultSeppiaIniPath();
+            if (File.Exists(realSeppia))
+                File.Copy(realSeppia, Path.Combine(probeSeppia, MainForm.SeppiaIniFileName), overwrite: true);
+            MainForm.UseTempSeppiaHomeForTest(probeSeppia);
         }
         catch { /* 建不出来就不改道，别让出图整条断在这里 */ }
 
@@ -172,7 +179,7 @@ internal sealed partial class UiPreviewForm : Form
             var sbw = new System.Text.StringBuilder();
             // DEC-096：三页各量一次（DEC-088 那笔"卡1 三格改窄 → 最小客户宽 898 ✓ 900 不动"的账，
             // 只有按页量出来才算核过；Ninfer 页多一枚方块，账更紧）
-            foreach (var key in new[] { "strata", "llama", "ninfer" })
+            foreach (var key in new[] { "strata", "llama", "ninfer", "seppia" })
             {
                 f.SwitchModuleForTest(key);
                 for (int i = 0; i < 6; i++) { Application.DoEvents(); Thread.Sleep(30); }
@@ -230,14 +237,14 @@ internal sealed partial class UiPreviewForm : Form
             // 2026-10-23：先按**真机默认窗高**量一遍每页的滚动现场（下面那句 ClientSize=1090 是为了截图看得全，
             // 会把这个症状掩掉 —— 他就是在默认窗高下看到关于页挂着一条没用的滑条）。
             sf.Show();
-            for (int pg = 0; pg < 5; pg++)
+            for (int pg = 0; pg < sf.TabCountForTest; pg++)
             {
                 sf.ShowTabForTest(pg);
                 for (int i = 0; i < 4; i++) { Application.DoEvents(); Thread.Sleep(40); }
                 Console.WriteLine(sf.PageScrollDiagForTest(pg));
             }
             // BUG-086 的现场：**默认窗高**下的关于页（旧版这里右边缘会挂一条两成高的空滑条）
-            sf.ShowTabForTest(4);
+            sf.ShowTabForTest(sf.TabCountForTest - 1);
             for (int i = 0; i < 8; i++) { Application.DoEvents(); Thread.Sleep(40); }
             CaptureWindow(sf, Path.Combine(args[2], "settings-00-关于页-默认窗高.png"));
             sf.ShowTabForTest(1);
@@ -256,6 +263,11 @@ internal sealed partial class UiPreviewForm : Form
             Shoot("settings-02-llama节-版本与更新入口.png");
             sf.ShowTabForTest(3);       // DEC-096：第三个模块 = Ninfer 节（共用 → 引擎 → 维护）
             Shoot("settings-03-Ninfer节-两枚后端开关与更新入口.png");
+            if (sf.TabCountForTest > 5)
+            {
+                sf.ShowTabForTest(4);   // 2026-12-22：第四模块 = Seppia 节
+                Shoot("settings-03b-Seppia节.png");
+            }
             // DEC-128③⑤：通用页那一块 = **横排**的复选格（两态同框）+ 拖动出来的次序 + **窗高恒定**
             //（作废 DEC-127④ 的"随开关长缩"：那排显隐只改页面内容长度，滚动条自己跟）。
             sf.ShowTabForTest(0);

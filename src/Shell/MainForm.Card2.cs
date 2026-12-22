@@ -66,6 +66,29 @@ public partial class MainForm
         }
         card.Controls.Add(_cboKvLlama);       // 与 _cboKv 同格（Bounds 在 Layout 里对齐）
         _cboKvLlama.BackColor = UiTheme.Card;
+        // 2026-12-19（他点名「下拉不要新占用位置」）：档位入口住进「上下文」输入框右端内侧那枚 ▾，
+        // **不加宽、不新增格子**；显示仍是家底原值（262144），选档只是把数值写进这格（手填照旧、仍要点「保存」）。
+        // 弹层借 `_cboCtxPreset` 这只下拉的（DEC-243 那套轮廓一体弹窗），但它自己**停在画外**、不出面。
+        _txtContext.ShowDropArrow = true;
+        _cboCtxPreset.BackColor = UiTheme.Card;
+        _cboCtxPreset.SetItems(ContextPresetItems());
+        _cboCtxPreset.SetBounds(-2000, -2000, UiTheme.S(this, 96), RowH);
+        // （提示文案不在这里覆盖：三页各有自己的那一条，见 RefreshCommonTips / 各模块 Tips —— 一处一个家）
+        _cboCtxPreset.SelectedIndexChanged += (_, _) =>
+        {
+            if (_ctxPresetSyncing) return;
+            var v = _cboCtxPreset.Selected?.Tag as string ?? "";
+            if (v.Length == 0) return;          // 空白档 = 自定义 / 没选：不许把文本框清掉
+            _txtContext.Text = v;               // 走既有的 TextChanged（脏判定与收集都挂在它上面）
+        };
+        card.Controls.Add(_cboCtxPreset);
+        bool CtxArrowHit(int x) => _txtContext.ShowDropArrow && x >= _txtContext.Width - _txtContext.ArrowHotWidth;
+        _txtContext.MouseDown += (_, e) => { if (CtxArrowHit(e.X)) OpenCtxPresetDrop(); };
+        _txtContext.MouseMove += (_, e) =>
+        {
+            var want = CtxArrowHit(e.X) ? Cursors.Hand : Cursors.Default;
+            if (!ReferenceEquals(_txtContext.Cursor, want)) _txtContext.Cursor = want;
+        };
         // DEC-096：同格那几只下拉**从模块表补齐**（第三个模块的 _cboKvNinfer 以前根本没进控件树 = 那一格空着）。
         // _cboKv 是 gridCtls[2] 本身、上面已加过；其余每一行的 KvBox 只要还没爹就补进来，摆位与互斥由 Layout 那段管。
         foreach (var v in _views)
@@ -94,8 +117,12 @@ public partial class MainForm
             int ColOf(string label, int netW) => LabelW(label) + UiTheme.S(this, 8) + netW + UiTheme.S(this, 16);
             // 弹性配宽（DEC-076 候选）：上下文 / KV 按实值精确适配，模型名与附加参数各吃本行余量——
             // 两行都**正好铺满** gridW；样本按实值：262144 / int8 / 33 字符长段名 / 带空格的长旗标串。
-            // 上下文 +10%（用户 2026-10-04 第④条）：加在**净宽**上，标签与内边不动；模型名照旧吃本行余量
-            int wCtx = ColOf("上下文", (int)Math.Round((Need("262144", _fMono) + UiTheme.S(this, 8)) * 1.1));
+            // 2026-12-19（他点名）：「上下文」这格要**完整放得下 1048576 加右端那枚 ▾**，但别太长 ——
+            // 多出来的宽度从「模型名称」那格的余量里扣（它本来就吃余量）。算式按实值给：
+            // 数字宽 + 一点余量 + 内层左右内边（8×2）+ 箭头那一截（只有 ShowDropArrow 时才有）。
+            int ctxNet = Need("1048576", _fMono) + UiTheme.S(this, 6) + UiTheme.S(this, 16)
+                         + (_txtContext.ShowDropArrow ? _txtContext.ArrowHotWidth - UiTheme.S(this, 4) : 0);
+            int wCtx = ColOf("上下文", ctxNet);
             // KV 精度：净宽要兜住**这一页最长的那个取值** —— 样本由模块那一行给（DEC-079 定的是 llama 页的
             // 「q8_0 / q8_0」= 11 字符；Ninfer 页最长是 rk4v4-e8，白占 18 逻辑就没地方放 22 字的 model-id 了）。
             // 余量按出图实测给足：GDI 绘制带内部留白，只留 8px 会被省略号截断（sb9 那张图抓出来的）。
@@ -149,8 +176,60 @@ public partial class MainForm
         HeightChanged = Layout;
         card.Layout += (_, _) => Layout();
         Layout();
+        SyncCtxPresetFromText();     // 初始值可能正好是四档之一（换模型/切页也走同一个同步口）
         return card;
     }
+
+    /// <summary>上下文快速选档的四档（空白在首 = 自定义）。<c>Tag</c> 就是写进「上下文」那格的数值串 ——
+    /// 显示用 128K/256K/512K/1M，实际值 131072 / 262144 / 524288 / 1048576（新主线引擎那三档 512K/1M 都实测过）。</summary>
+    internal static List<DarkItem> ContextPresetItems() => new()
+    {
+        new() { Text = "", Tag = "" },
+        new() { Text = "128K", Tag = "131072" },
+        new() { Text = "256K", Tag = "262144" },
+        new() { Text = "512K", Tag = "524288" },
+        new() { Text = "1M", Tag = "1048576" },
+    };
+
+    /// <summary>把「上下文」那格的值同步到选档下拉（手填 / 换模型 / 切页都走它）：值不在四档里 = 选空白档，
+    /// **一个字符都不改写文本框**（"手动输入也不受影响"就是这一条）。</summary>
+    internal void SyncCtxPresetFromText()
+    {
+        if (_ctxPresetSyncing) return;
+        var v = _txtContext.Text.Trim();
+        _ctxPresetSyncing = true;
+        try
+        {
+            var items = _cboCtxPreset.Items;
+            int idx = 0;
+            for (int i = 0; i < items.Count; i++)
+                if (string.Equals(items[i].Tag as string, v, StringComparison.Ordinal)) { idx = i; break; }
+            _cboCtxPreset.SelectByTag(items[idx].Tag as string ?? "");
+        }
+        finally { _ctxPresetSyncing = false; }
+    }
+
+    /// <summary>点「上下文」右端那枚 ▾：在**输入框**下沿展开四档（弹层借下拉的，锚点是输入框）。</summary>
+    void OpenCtxPresetDrop() =>
+        _cboCtxPreset.OpenDropDownAt(_txtContext.RectangleToScreen(_txtContext.ClientRectangle),
+                                     Math.Max(UiTheme.S(this, 96), _txtContext.Width));
+
+    // 自检出口：选一档（走真事件：SelectedIndexChanged → 写进「上下文」）与读当前档位文案。
+    // 必须走 SelectedIndex（SelectByTag 刻意不触发事件，那样测不到"选了会不会填值"这条接线）。
+    internal void SelectCtxPresetForTest(string tag)
+    {
+        for (int i = 0; i < _cboCtxPreset.Items.Count; i++)
+            if (string.Equals(_cboCtxPreset.Items[i].Tag as string, tag, StringComparison.Ordinal))
+            { _cboCtxPreset.SelectedIndex = i; return; }
+    }
+    internal string CtxPresetTextForTest => _cboCtxPreset.Selected?.Text ?? "";
+    internal List<string> CtxPresetOptionsForTest => _cboCtxPreset.Items.Select(i => i.Text).ToList();
+    internal List<string> CtxPresetTagsForTest => _cboCtxPreset.Items.Select(i => i.Tag as string ?? "").ToList();
+    /// <summary>自检：档位入口是"框内箭头"这一档 —— 箭头画着、下拉本身停在画外（不占卡2 的格子）。</summary>
+    internal bool CtxArrowShownForTest => _txtContext.ShowDropArrow;
+    internal bool CtxPresetParkedForTest => _cboCtxPreset.Left < -1000;
+    internal int CtxPresetDropWidthForTest => Math.Max(UiTheme.S(this, 96), _txtContext.Width);
+    internal int CtxBoxWidthForTest => _txtContext.Width;
 
     int AdvHeight() => AdvPanelVisible().Height;
 
@@ -159,6 +238,7 @@ public partial class MainForm
         ReferenceEquals(host, _advStrata) ? (_advStrataItems, _advStrataToggles)
         : ReferenceEquals(host, _advLlama) ? (_advLlamaItems, _advLlamaToggles)
         : ReferenceEquals(host, _advNinfer) ? (_advNinferItems, _advNinferToggles)
+        : ReferenceEquals(host, _advSeppia) ? (_advSeppiaItems, _advSeppiaToggles)
         : throw new InvalidOperationException("这块高级面板不在模块的名单里（加模块时忘了补一套项）");
 
     // 第 0 轮 DEC-094：这里不再问"是不是 llama 后端"，高级区那一套由模块表给
@@ -239,7 +319,7 @@ public partial class MainForm
     internal List<Color> AdvancedInputBackdropsForTest()
     {
         var list = new List<Color>();
-        foreach (var it in _advStrataItems.Concat(_advLlamaItems).Concat(_advNinferItems))
+        foreach (var it in _advStrataItems.Concat(_advLlamaItems).Concat(_advNinferItems).Concat(_advSeppiaItems))
             if (it.Ctl is RoundedTextBox tb) list.Add(tb.Backdrop);
         return list;
     }

@@ -167,7 +167,8 @@ internal static partial class SelfTest
                     // ② 此刻没有进程，"壳自己拉的东西在跑"必须一律 false（不许误报，否则关模块会被莫名拦下）
                     Check($"模块表：{v.DisplayName} 的「壳在跑」判据此刻为 false", !uiForm.ShellBusyForTest(v.Key), v.Key);
                     // ③ 自动启动一格只动自己那一格（两模块时代最容易共用的那一位）
-                    var sAuto = new Settings();
+                    // 2026-12-22：Seppia 默认自动启动 = True，基线先把四格都归 False 再验「只写自己那格」。
+                    var sAuto = new Settings { AutoStartStrata = false, AutoStartLlama = false, AutoStartNinfer = false, AutoStartSeppia = false };
                     v.SetAutoStart(sAuto, true);
                     Check($"模块表：勾 {v.DisplayName} 的自动启动只写自己那格（别的模块那格不受牵连）",
                         v.AutoStart(sAuto) && uiForm.ViewsForTest.Where(o => o.Key != v.Key).All(o => !o.AutoStart(sAuto)), v.Key);
@@ -187,8 +188,8 @@ internal static partial class SelfTest
                     // ⑤ 日志通道与家底落点各归各模块（写到别人的通道里 = 两个页面互相串，DEC-047 的老账）
                     Check($"模块表：{v.DisplayName} 的日志通道键就是它自己", v.LogKey == v.Key, "logKey=" + v.LogKey);
                 }
-                Check("模块表：只有挂了网关 hooks 的模块才会立壳网关（DEC-096 起 = Strata 与 Ninfer；llama 的路由由引擎自己做）",
-                    uiForm.ViewsForTest.Where(v => v.Gateway is not null).Select(v => v.Key).SequenceEqual(new[] { "strata", "ninfer" })
+                Check("模块表：只有挂了网关 hooks 的模块才会立壳网关（2026-12-22 起 = Strata / Ninfer / Seppia；llama 的路由由引擎自己做）",
+                    uiForm.ViewsForTest.Where(v => v.Gateway is not null).Select(v => v.Key).SequenceEqual(new[] { "strata", "ninfer", "seppia" })
                     && uiForm.ViewsForTest.First(v => v.Key == "llama").Gateway is null,
                     string.Join(" / ", uiForm.ViewsForTest.Select(v => v.Key + (v.Gateway is not null ? "有" : "无"))));
                 // 没挂 hooks 的模块点网关这一条路必须**收手**（接第二个模块时最容易踩的坑就是顺手多立一个监听）

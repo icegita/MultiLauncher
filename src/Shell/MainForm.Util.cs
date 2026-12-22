@@ -160,6 +160,11 @@ public partial class MainForm
         var oldRoot = _config.Current.Root;
         var oldInternalPort = _config.Current.InternalPort;
         var oldIdle = _config.Current.IdleStopMinutes;
+        var oldSeppiaDir = _config.Current.SeppiaDir;
+        var oldSeppiaModelPath = _config.Current.SeppiaModelPath;
+        var oldSeppiaDrafter = _config.Current.SeppiaDrafterPath;
+        var oldSeppiaVisionPath = _config.Current.SeppiaVisionPath;
+        var oldSeppiaVision = _config.Current.SeppiaVision;
         // 第 0 轮那张表的口径：**别再点名"两个模块"** —— 启用位按模块表逐个记旧值，加模块这里自动跟着走
         var oldOn = ModuleRegistry.All.ToDictionary(m => m.Key, m => m.Enabled(_config.Current));
         CopySettingsWindowFields(s, _config.Current);
@@ -169,6 +174,11 @@ public partial class MainForm
         // 主窗那批没点「保存」的改动照旧被冻结表按回磁盘上那一份 —— 于是"从设置页点一下保存"不再顺手存住它们。
         _config.Current = CollectSettings();
         SaveConfig(commitParams: false);
+        // seppia.ini 是 Seppia 参数的家底：设置页改了路径就写盘（内容没变 = 一个字节都不写）。
+        // 用 ForDisk：主界面上还没点「保存」的参数草稿不许被设置页这一步顺手写进 seppia.ini（DEC-092）。
+        if (WriteSeppiaIniIfChanged(ForDisk(_config.Current), out var seppiaDetail, out var seppiaErr))
+            LogP("seppia.ini 已更新：" + seppiaDetail);
+        else if (seppiaErr.Length > 0) LogP("seppia.ini 没写成：" + seppiaErr);
         SetAutoStart(_config.Current.AutoStartWithWindows);
         ApplySettings(_config.Current, commitBaseline: false);
         RefreshVersions();
@@ -192,6 +202,17 @@ public partial class MainForm
         // 所以这里只剩「换了 Strata 目录」与「模块开关变了」两种情况要重扫
         if (rootChanged || moduleChanged)
             RefreshModels();
+        else
+        {
+            // Seppia 的目录/路径/视觉开关变了 = 模型就绪判定跟着变 → 只重扫 Seppia 这一份列表（不惊动另三家的账）
+            bool seppiaPathsChanged =
+                !string.Equals(oldSeppiaDir, _config.Current.SeppiaDir, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(oldSeppiaModelPath, _config.Current.SeppiaModelPath, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(oldSeppiaDrafter, _config.Current.SeppiaDrafterPath, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(oldSeppiaVisionPath, _config.Current.SeppiaVisionPath, StringComparison.OrdinalIgnoreCase)
+                || oldSeppiaVision != _config.Current.SeppiaVision;
+            if (seppiaPathsChanged) RefreshModels(SeppiaKey);
+        }
         if (moduleChanged)
             Log("模块状态：" + string.Join("、", ModuleRegistry.All.Select(m =>
                 m.DisplayName + (m.Enabled(_config.Current) ? " 启用" : " 停用（全隐身：不扫描 / 不探活 / 不起服务）"))));
@@ -243,13 +264,32 @@ public partial class MainForm
         // —— Ninfer（DEC-096）：设置页 Ninfer 节负责的那一批；段级格子（args 里那些）不走这条路 ——
         to.EnableNinfer = from.EnableNinfer;
         to.NinferDir = from.NinferDir;
+        to.NinferDirMain = from.NinferDirMain;      // 2026-12-19：新主线引擎目录（engine = main 的段用它）
         to.NinferUpdateUrl = from.NinferUpdateUrl;
+        to.NinferMainUpdateUrl = from.NinferMainUpdateUrl;   // 2026-12-19：新主线引擎的更新源（zip 直链；空 = 不检查）
         to.NinferInternalPort = from.NinferInternalPort;
         to.NinferIdleWin = from.NinferIdleWin;
         // DEC-157：这一对升到三模块共用（改名 GpuMutex / GpuWakeWaitSec），落点仍在 [Current]、仍由设置页「通用」那一节管
         to.GpuMutex = from.GpuMutex;
         to.GpuWakeWaitSec = from.GpuWakeWaitSec;
         to.AutoStartNinfer = from.AutoStartNinfer;
+        // —— Seppia（第四模块，2026-12-22）：设置页 Seppia 节负责的那一批 + 与主界面共有的载体字段 ——
+        CopySeppiaFields(from, to);
+    }
+
+    /// <summary>Seppia 设置页负责的那一批字段（2026-12-22 重排：参数格全在主界面，设置页只留开关/路径/端口/停服/更新源）。</summary>
+    static void CopySeppiaFields(Settings from, Settings to)
+    {
+        to.EnableSeppia = from.EnableSeppia;
+        to.AutoStartSeppia = from.AutoStartSeppia;
+        to.SeppiaModel = SeppiaTag(from);
+        to.SeppiaDir = from.SeppiaDir;
+        to.SeppiaInternalPort = from.SeppiaInternalPort;
+        to.SeppiaIdleWin = from.SeppiaIdleWin;
+        to.SeppiaModelPath = from.SeppiaModelPath;
+        to.SeppiaDrafterPath = from.SeppiaDrafterPath;
+        to.SeppiaVisionPath = from.SeppiaVisionPath;
+        to.SeppiaUpdateUrl = from.SeppiaUpdateUrl;
     }
 
 

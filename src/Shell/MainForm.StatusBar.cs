@@ -107,7 +107,7 @@ public partial class MainForm
 
     // 第 0 轮 DEC-094：状态栏问哪个模块取数 = ActiveView（Strata 走 /metrics、llama 读它自己的日志行）
     // DEC-125②：显存 / 温度是整卡值、不属任何模块，所以在这条总拍子上问一次（勾了才问、走后台、测试态不问）。
-    void StatsTick() { ActiveView.PollStats(); _ = SampleGpuForStatusBar(); }
+    void StatsTick() { ActiveView.PollStats(); _ = SampleGpuForStatusBar(); FlushSeppiaLogPending(); }
 
     /// <summary>勾了「显存」或「温度」才起一次 nvidia-smi；没勾 / 状态栏整条关着 / 测试态 = 一个字都不问，
     /// 并把上一轮的数收掉（免得关掉了还在显示旧值）。DEC-128①：判据走 EffectiveStatusBar ——

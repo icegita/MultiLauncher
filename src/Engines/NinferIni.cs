@@ -25,11 +25,53 @@ internal static partial class NinferIni
     /// 摊平之后段里其余的键**就是**旗标：`max-context = 262144` ↔ `--max-context 262144`。</summary>
     internal static readonly string[] IdentityKeys = { "backend", "file" };
 
-    /// <summary>壳自己的键（DEC-187）：段里写着它们，但它们既不是引擎旗标、也不进命令行，保存时同样一个字不动。
+    /// <summary>壳自己的键（DEC-187 / 2026-12-19 按模型段选引擎）：段里写着它们，但它们既不是引擎旗标、
+    /// 也不进命令行，保存时同样一个字不动。
     /// `gpu-need-gib` = 这一件的显存估算覆盖值（GiB，含权重）—— 引擎那张档表是按老两件实测的，
     /// 新件（`Qwen3.8-27B-Coder390-…` 两档）实测比表便宜约 3 GiB，按表算会把能跑的件拦在启动前。
-    /// 写它 = 那一件的读数有出处（调优记录/`capacity |` 行），没写 = 照旧按档表算。</summary>
-    internal static readonly string[] ShellOnlyKeys = { "gpu-need-gib" };
+    /// 写它 = 那一件的读数有出处（调优记录/`capacity |` 行），没写 = 照旧按档表算。
+    /// `engine` = 这一段用哪套引擎（win = 旧环引擎，缺省；main = 新主线引擎）—— 壳按它选 exe/目录/环境变量/护栏，
+    /// 引擎自己完全不认这个词，所以进命令行就是 unknown argument。</summary>
+    internal static readonly string[] ShellOnlyKeys = { "gpu-need-gib", "engine" };
+
+    // ---------------- 按段选引擎（2026-12-19）----------------
+    // 两套引擎对同一批工件能力不同（旧环引擎认 NINFER_KV_* 那五个环环境变量、新主线引擎没有环且硬要求
+    // kv-capacity ≥ max-context），暂时合并不了 → 段级键 `engine` 说这一段归哪一套。
+    // **缺省必须是 win**：老家底里一个 engine 都没写，行为要逐字不变。
+
+    /// <summary>旧环引擎（`D:\infer-engine\engine\ninfer-serve-89.exe`）：缺省值，五个 NINFER_KV_* 环环境变量 + Legacy 护栏。</summary>
+    internal const string EngineWin = "win";
+    /// <summary>新主线引擎（`D:\infer-engine\engine\main\ninfer-serve.exe`）：不注入环环境变量 + Main 护栏。</summary>
+    internal const string EngineMain = "main";
+
+    /// <summary>这一段归哪套引擎；没写 / 空白 = <see cref="EngineWin"/>（老家底零迁移）。</summary>
+    public static string EngineOf(Section sec)
+    {
+        var e = (sec.Engine ?? "").Trim().ToLowerInvariant();
+        return e.Length == 0 ? EngineWin : e;
+    }
+
+    /// <summary>合法值只有 win / main。</summary>
+    public static bool IsValidEngine(string? engine)
+    {
+        var e = (engine ?? "").Trim();
+        return e.Length == 0
+            || string.Equals(e, EngineWin, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(e, EngineMain, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>非法 engine 值那一句（只有这一处措辞；启动被拒与自检共用）。</summary>
+    internal const string EngineProblemText =
+        "engine 只能是 win / main（win = 旧环引擎，缺省；main = 新主线引擎）";
+
+    /// <summary>按段名找它归哪套引擎（找不到 = 缺省 win：调用方那条"没有这一件"的判据会先说话）。</summary>
+    public static string EngineForTag(IEnumerable<Section> sections, string? tag)
+    {
+        var t = (tag ?? "").Trim();
+        if (t.Length == 0) return EngineWin;
+        var hit = sections.FirstOrDefault(x => string.Equals(x.Name, t, StringComparison.OrdinalIgnoreCase));
+        return hit is null ? EngineWin : EngineOf(hit);
+    }
 
     /// <summary>段里某个键的原值（身份键与壳自己的键走这里；argv 层的旗标用 <see cref="FlagValue"/>）。
     /// 段是手工构造的（自检用例）时 <see cref="Section.Keys"/> 可能是空的 → 返回 null = 没写这个键。</summary>
@@ -43,6 +85,7 @@ internal static partial class NinferIni
     {
         public string Name = "";       // 段名 = 对外 model-id（客户端填的那个名）
         public string Backend = "";    // 家底里的归属键（历史上 win / wsl；2026-12-16 起壳只读不按它分支）
+        public string Engine = "";     // 这一段用哪套引擎（win / main；缺省空 = win，见 EngineOf）
         public string File = "";       // 件的路径（WIN = 引擎目录下的 .ninfer）
         public string Args = "";       // 那一把 argv —— **内部中间表示**（新形状下由 Keys 折出来，旧形状下就是 args 键的值）
         /// <summary>段里全部键，**按文件里的行序**（表外键透传的次序、以及"旗标在命令行里的先后"照的就是它）。
@@ -77,7 +120,7 @@ internal static partial class NinferIni
             { error = $"旗标名「{t}」不成其为键（只收小写字母、数字与连字符）"; return false; }
             if (IdentityKeys.Contains(name, StringComparer.OrdinalIgnoreCase)
                 || ShellOnlyKeys.Contains(name, StringComparer.OrdinalIgnoreCase) || Eq(name, LegacyArgsKey))
-            { error = $"旗标「{t}」与段里的身份键 / 壳自己的键撞名（backend / file / args / gpu-need-gib 不写进命令行）"; return false; }
+            { error = $"旗标「{t}」与段里的身份键 / 壳自己的键撞名（backend / file / args / gpu-need-gib / engine 不写进命令行）"; return false; }
             if (!seen.Add(name)) { error = $"旗标「{t}」在这一段里出现了两次"; return false; }
             if (BoolFlags.Contains(name, StringComparer.OrdinalIgnoreCase))
             { keys.Add(new KeyValuePair<string, string>(name, "true")); continue; }   // 布尔只认在不在 → 固定写 true
@@ -138,6 +181,7 @@ internal static partial class NinferIni
                 Name = name,
                 Keys = keys,
                 Backend = Val("backend").Trim().ToLowerInvariant(),
+                Engine = Val("engine").Trim().ToLowerInvariant(),
                 File = Val("file").Trim(),
             };
             // 旧形状 = 段里还写着一条 args；新形状 = 一行一键，argv 由 Keys 折出来。
@@ -160,10 +204,15 @@ internal static partial class NinferIni
         "temperature", "top-p", "top-k", "presence-penalty", "default-reasoning-effort",
     };
 
-    /// <summary>布尔旗标（只认在不在，没有值）。</summary>
+    /// <summary>布尔旗标（只认在不在，没有值）。2026-12-19 按模型段选引擎那一轮补进后三枚：
+    /// 新主线引擎（engine = main）的段里会写 `gdn-state-fp16 = true` / `prefill-cublas = true` /
+    /// `wddm-evictable-budget = true`，不收进这张表就会被 <see cref="KeysToArgv"/> 折成 `--xxx true` 裸值
+    /// （引擎把 `true` 当成位置参数 = unknown argument）。
+    /// 这三枚**界面上没有格子**（见 MainForm.FlagShown），所以起服务时按"表外布尔"原样透传、壳不摘不追加。</summary>
     internal static readonly string[] BoolFlags =
     {
         "lm-head-draft", "vision", "preserve-thinking", "no-thinking",
+        "gdn-state-fp16", "prefill-cublas", "wddm-evictable-budget",
     };
 
     /// <summary>由壳定、模板里就算写了也要摘掉的三枚（引擎绑内部口；model-id = 段名）。</summary>

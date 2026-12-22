@@ -236,7 +236,8 @@ public partial class MainForm
         ModelLoadedBadgeFor(key,
             _llamaLoaded.Contains(tag),
             _process is { HasExited: false } && string.Equals(_runningTag, tag, StringComparison.OrdinalIgnoreCase),
-            NinferRunning && string.Equals(_ninferRunningTag, tag, StringComparison.OrdinalIgnoreCase)) == LoadedBadgeText;
+            NinferRunning && string.Equals(_ninferRunningTag, tag, StringComparison.OrdinalIgnoreCase),
+            SeppiaRunning && string.Equals(_seppiaRunningTag, tag, StringComparison.OrdinalIgnoreCase)) == LoadedBadgeText;
 
     // 自检出口：按"网关那一击真拉起了哪一页哪一件"走一遍上面的跟随（含窗口可见性那一档）
     internal void FollowModuleAfterWakeForTest(string key, string tag) => FollowModuleAfterWake(key, tag);
@@ -355,6 +356,11 @@ public partial class MainForm
     readonly List<(string Key, Panel Box, LightDot Dot, Label Name)> _lightStripItems = new();
     /// <summary>折叠态那一行的高（逻辑）：横排盒子高、`_lightStrip` 高、块高 S(34+20) 三处同源，别各写一遍。</summary>
     const int LightStripRowLogical = 20;
+    /// <summary>折叠态横排每一枚：文字起点 / 枚间距（逻辑像素）。2026-12-22 第四模块进来后从 14/10 收到 12/5；
+    /// 2026-12-23 他要求四枚显示完整名（Strata / llama / Ninfer / Seppia，不再缩成 Sep）：全名实测 201/200，
+    /// 再收到 9/2（灯右缘 8 → 文字前 1px，余量 ~9px）—— 只动折叠态这一条，不改左栏/上面任何布局。</summary>
+    internal const int LightStripLeadLogical = 9;
+    internal const int LightStripGapLogical = 2;
 
     /// <summary>一句 AutoSize 文字的**墨迹中心**在哪：实测 = 它行盒的中线（150% 下 8.5pt「Strata」行盒 22、
     /// 墨迹顶 +4..+17 → 心 +10.5，与行盒中线 11 差 0.5 物理像素；96% 差 0.4）。所以灯直接压在行盒中线上，
@@ -440,11 +446,11 @@ public partial class MainForm
         {
             var e = _lightStripItems.First(i => i.Key == k);
             var pref = e.Name.GetPreferredSize(Size.Empty);
-            e.Name.Location = new Point(UiTheme.S(this, 14), (rowH - pref.Height) / 2);   // 文字在行里上下居中
+            e.Name.Location = new Point(UiTheme.S(this, LightStripLeadLogical), (rowH - pref.Height) / 2);   // 文字在行里上下居中
             PlaceLightDot(e.Dot, e.Name, e.Name.Top);
-            int w = UiTheme.S(this, 14) + pref.Width;
+            int w = UiTheme.S(this, LightStripLeadLogical) + pref.Width;
             e.Box.SetBounds(x, 0, w, rowH);
-            x += w + UiTheme.S(this, 10);
+            x += w + UiTheme.S(this, LightStripGapLogical);
         }
     }
 
@@ -545,6 +551,9 @@ public partial class MainForm
             ("ninfer", NinferLight(false, true, true, false, false, 18082).Desc),      // 运行中 · 模型已加载 · 端口 18082
             ("ninfer", NinferLight(false, false, false, false, true, 18082).Desc),     // 待机 · 模型未加载 · 端口 18082
             ("ninfer", NinferLight(false, false, false, true, false, 18082).Desc),     // 运行中 · 外部服务 · 端口 18082
+            ("seppia", SeppiaLight(false, true, true, false, false, 18082).Desc),      // 运行中 · 模型已加载 · 端口 18082
+            ("seppia", SeppiaLight(false, false, false, false, true, 18082).Desc),     // 待机 · 模型未加载 · 端口 18082
+            ("seppia", SeppiaLight(false, false, false, true, false, 18082).Desc),     // 运行中 · 外部服务 · 端口 18082
         };
         return cases.Select(c => (c.Module, c.Text,
             TextRenderer.MeasureText(c.Text, _fSmall, Size.Empty, TextFormatFlags.NoPadding).Width, room)).ToList();
@@ -586,7 +595,7 @@ public partial class MainForm
             {
                 var p = name.GetPreferredSize(Size.Empty);
                 list.Add(new("折叠", k, box.Height, dot.Top, dot.Height, name.Top, p.Height,
-                             box.Width, UiTheme.S(this, 14) + p.Width));
+                             box.Width, UiTheme.S(this, LightStripLeadLogical) + p.Width));
             }
             return list;
         }

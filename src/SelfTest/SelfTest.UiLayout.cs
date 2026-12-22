@@ -41,6 +41,10 @@ internal static partial class SelfTest
                 // DEC-111②：这里原来还有一句 uiForm.SetSaveLogForTest(false) —— 文件日志那道闸已按进程收口
                 //（本文件开头 MainForm.LogFileDisabledForTest = true），实例版没必要了。
                 uiForm.SetModuleEnabledForTest(strata: true, llama: true);
+                // 2026-12-22：第四模块（Seppia）进来后，「模块状态」/页头/设置页都按整张模块表穷举 ——
+                // 先把四个模块都在内存里打开（不落盘），让后面的「按表穷举」断言与他的 ini 无关。
+                uiForm.SetModuleEnabledForTest("ninfer", true);
+                uiForm.SetModuleEnabledForTest("seppia", true);
                 uiForm.SwitchModuleForTest("strata");
                 W($"确定性状态: strata={uiForm.ModelsForTest.Count} llama={uiForm.LlamaModelsForTest.Count} active={uiForm.ActiveModuleForTest} RouterIni={uiForm.RouterIniForTest}");
                 // BUG-088（他报「退出程序重新运行，还是有黑框一闪而过」）：勾了「启动时隐藏到托盘」时，
@@ -98,9 +102,20 @@ internal static partial class SelfTest
                 // DEC-242（2026-12-10）：qwen4「投机解码」格改读写 qwen4_mtp_spec + 按 MTP 置灰（新功能档）→ 再升末位（0.1.8.22 → 0.1.8.23）。
                 // DEC-243（2026-12-14）：下拉展开态与收起框拼成一条连体轮廓 + 底圆角抗锯齿 + 描边改回灰色（调整档）→ 再升末位（0.1.8.23 → 0.1.8.24）。
                 // DEC-246（2026-12-16）：引擎版本显示改读在用组件引擎 + 引擎更新改走官方签名 feed（修复档）→ 再升末位（0.1.8.24 → 0.1.8.25）。
+                // DEC-247（2026-12-19）：Ninfer 按模型段选引擎（旧环 + 新主线并存）+ 上下文档位入口 + main 段并发数/显存账（成批新功能档）
+                //   → 他点名「发版到 0.1.9」（前一位进一档，0.1.8.25 → 0.1.9）。
 
-                Check("版本号 = v0.1.8.25（csproj 0.1.8.25；DEC-246 那批，按末位）",
-                    MainForm.VersionTag() == "v0.1.8.25", MainForm.VersionTag());
+                // DEC-249（2026-12-19）：main 段 `--no-thinking` × `--default-reasoning-effort` 互斥护栏（修复档）→ 再升末位（0.1.9.1 → 0.1.9.2）。
+                // DEC-250（2026-12-22）：Seppia 作为第四模块接入（成批新功能档）→ 他点名 0.1.10（0.1.9.2 → 0.1.10）。
+                // DEC-251（2026-12-22）：Seppia 实跑反馈 5 条（默认自启/高级区采样+并发数/设置页重排/更新链/设置页滚动真底）→ 再升一档（0.1.10 → 0.1.11）。
+                // DEC-252（2026-12-22）：Seppia 对外 model-id 与壳显示统一为档名 → 再升末位（0.1.11 → 0.1.12）。
+                // DEC-253（2026-12-23）：Seppia KV 精度可切 int8/seal2 + 修首轮思考完 502 → 再升末位（0.1.12 → 0.1.13）。
+                // DEC-254（2026-12-23）：Seppia 界面日志整理（perf 按需显示 token 数 + tok/s）→ 再升末位（0.1.13 → 0.1.14）。
+                // DEC-255（2026-12-23）：Seppia 状态栏接入（/metrics 取数 + 日志累加平均 + MTP 接受率按设置值算百分比）→ 再升末位（0.1.14 → 0.1.15）。
+                // DEC-256（2026-12-23）：Seppia 日志 chat+perf 合并成一行 + 折叠态四模块显示完整名 → 再升末位（0.1.15 → 0.1.16）。
+
+                Check("版本号 = v0.1.16（csproj 0.1.16；DEC-256 那批，Seppia 日志 chat+perf 合并 + 折叠态四全名）",
+                    MainForm.VersionTag() == "v0.1.16", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——
@@ -441,6 +456,35 @@ internal static partial class SelfTest
                         InOrder(head, "模型名称", "上下文", "打开网页", "KV 精度", "附加参数", "◂ 高级")
                         && !Row("adv-strata").Contains("附加参数") && !Row("adv-strata").Contains("思考深度"), head);
                 }
+                // 2026-12-19（他点名）：上下文快速选档（128K / 256K / 512K / 1M）—— 三页共用一只，
+                // 选档只把数值填进「上下文」，手填任意长度照旧（手填值不在四档里 = 下拉回空白档，一个字符都不改写）。
+                {
+                    var ctxBak = uiForm.ContextBoxForTest;
+                    uiForm.SetContextForTest("");
+                    uiForm.SelectCtxPresetForTest("524288");
+                    Check("㉒-1 上下文快速选档：选 512K 真把 524288 填进「上下文」（走的是真选中事件，不是直接赋值）",
+                        uiForm.ContextBoxForTest == "524288" && uiForm.CtxPresetTextForTest == "512K",
+                        uiForm.ContextBoxForTest + "｜" + uiForm.CtxPresetTextForTest);
+                    uiForm.SelectCtxPresetForTest("1048576");
+                    Check("㉒-2 四档齐：128K/256K/512K/1M（tag = 131072/262144/524288/1048576），1M 也填得进",
+                        uiForm.CtxPresetOptionsForTest.SequenceEqual(new[] { "", "128K", "256K", "512K", "1M" })
+                        && uiForm.CtxPresetTagsForTest.SequenceEqual(new[] { "", "131072", "262144", "524288", "1048576" })
+                        && uiForm.ContextBoxForTest == "1048576",
+                        string.Join("/", uiForm.CtxPresetOptionsForTest) + "｜" + uiForm.ContextBoxForTest);
+                    uiForm.SetContextForTest("200000");
+                    Check("㉒-3 手填自定义长度不受影响：文本框原样保留 200000、下拉回空白档（不改写、不清空）",
+                        uiForm.ContextBoxForTest == "200000" && uiForm.CtxPresetTextForTest == "",
+                        uiForm.ContextBoxForTest + "｜档位[" + uiForm.CtxPresetTextForTest + "]");
+                    // 2026-12-19 他改口（「下拉不要新占用位置」）：入口改成输入框右端内侧那枚 ▾，
+                    // 下拉本身停在画外 —— 卡2 一个格子都没多，输入框宽度也没变。
+                    Check("㉒-4 档位入口不占位置：箭头画在「上下文」框内、下拉控件停在画外（卡2 仍只有原四格）",
+                        uiForm.CtxArrowShownForTest && uiForm.CtxPresetParkedForTest
+                        && uiForm.CtxPresetDropWidthForTest >= uiForm.CtxBoxWidthForTest,   // 弹层至少与框同宽（窄框走 96 地板）
+                        $"箭头={uiForm.CtxArrowShownForTest}｜下拉在画外={uiForm.CtxPresetParkedForTest}"
+                        + $"｜弹层宽={uiForm.CtxPresetDropWidthForTest} 输入框宽={uiForm.CtxBoxWidthForTest}");
+                    uiForm.SetContextForTest(ctxBak);
+                    uiForm.MarkParamsSavedForTest();      // 还原并重设基线，别污染后面的用例
+                }
                 Check("Strata 页：卡1 端口格 = 公开端口、思考深度 = Strata 下拉（llama 那两只挪出画外）",
                     uiForm.PortSlotForTest == "public" && uiForm.ReasoningSlotForTest == "strata",
                     $"port={uiForm.PortSlotForTest} reason={uiForm.ReasoningSlotForTest}");
@@ -449,7 +493,7 @@ internal static partial class SelfTest
                     W($"各格「值放得下吗」实测（内层宽/文本宽，物理px）: {fit}");
                     W("API 地址字号候选（DEC-107）: " + uiForm.ApiFontCandidatesForTest());
                     bool FitOk(string seg) { var p = seg.Split('=')[1].Split('/'); return int.Parse(p[0]) >= int.Parse(p[1]); }
-                    Check("各格都放得下实值（长 IP / 18082 / 262144 / 33 字长段名 / 附加参数 + 六只下拉的取值 + API 地址本条；DEC-078、DEC-079、DEC-107、DEC-145）",
+                    Check("各格都放得下实值（长 IP / 18082 / 1048576（含右端 ▾）/ 33 字长段名 / 附加参数 + 六只下拉的取值 + API 地址本条；DEC-078、DEC-079、DEC-107、DEC-145）",
                         fit.Split(' ').All(FitOk), fit);
                     // DEC-079 出图（sb9）抓出来的：GDI 绘制自带留白，富余只留 8px 时「q8_0 / q8_0」仍被省略号截断
                     // → 这一格的下限单独钉住（NoPadding 量出来的数会偏乐观，所以按物理富余判）
@@ -503,6 +547,7 @@ internal static partial class SelfTest
                 UiUpdateWindowChecks();
                 UiSettingsPageChecks();
                 UiFollowChecks();
+                SeppiaChecks();     // 2026-12-22：第四模块 Seppia 的纯函数 / 家底 / 状态 / 接线判据
                 }   // inner try 收尾
                 finally
                 {

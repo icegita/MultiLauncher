@@ -25,6 +25,7 @@ public partial class MainForm
         //（`ActiveView.SaveSectionEdits()`），拿另一页的格子拦这一页的保存 = 假拒（本轮实测：
         //  Strata 页点「保存」被 Ninfer 那一格「pending-timeout-ms = 0」挡下，而这一击根本不写 Ninfer 的段）。
         bool onLlama = ActiveView.Key == LlamaKey, onNinfer = ActiveView.Key == NinferKey;
+        bool onSeppia = ActiveView.Key == SeppiaKey;
         if (onLlama)
         {
             var bad = LlamaCtxProblem(_config.Current.LlamaCtx);
@@ -46,6 +47,46 @@ public partial class MainForm
                 // 值要一起报出来（DEC-082 那条口径：只报键名不算落点；本轮排障也证明"界面上那格到底是什么"必须看得见）
                 LogN("这一格没写进去：" + f + " = 「" + NinferUiValue(f, _config.Current, ninferBackend) + "」 " + ninferProblem);
                 Toast.Show(this, "「" + f + "」不对，没写进配置文件：" + ninferProblem, Toast.Kind.Error);
+                return false;
+            }
+        }
+        // Seppia 侧写家底前过一遍数值判据（上下文 / 思考档 / 附加参数护栏）
+        if (onSeppia)
+        {
+            if (SeppiaKvProblem(_config.Current.SeppiaKv) is { } kvBad)
+            {
+                LogP("KV 精度没写进去：" + kvBad);
+                Toast.Show(this, "KV 精度不对，没写进配置文件：" + kvBad, Toast.Kind.Error);
+                return false;
+            }
+            if (SeppiaCtxProblem(_config.Current.SeppiaCtx, MainForm.SeppiaKvValue(_config.Current)) is { } ctxBad)
+            {
+                LogP("上下文没写进去：" + ctxBad);
+                Toast.Show(this, "上下文不对，没写进配置文件：" + ctxBad, Toast.Kind.Error);
+                return false;
+            }
+            if (SeppiaEffortProblem(_config.Current.SeppiaEffort) is { } effBad)
+            {
+                LogP("思考深度没写进去：" + effBad);
+                Toast.Show(this, "思考深度不对，没写进配置文件：" + effBad, Toast.Kind.Error);
+                return false;
+            }
+            if (SeppiaExtraArgsProblem(_config.Current.SeppiaExtraArgs) is { } extraBad)
+            {
+                LogP("附加参数没写进去：" + extraBad);
+                Toast.Show(this, "附加参数不对，没写进配置文件：" + extraBad, Toast.Kind.Error);
+                return false;
+            }
+            if (SeppiaMaxBatchProblem(_config.Current.SeppiaMaxBatch) is { } mbBad)
+            {
+                LogP("并发数没写进去：" + mbBad);
+                Toast.Show(this, "并发数不对，没写进配置文件：" + mbBad, Toast.Kind.Error);
+                return false;
+            }
+            if (SeppiaSamplingProblem(_config.Current) is { } sampBad)
+            {
+                LogP("采样参数没写进去：" + sampBad);
+                Toast.Show(this, "采样参数不对，没写进配置文件：" + sampBad, Toast.Kind.Error);
                 return false;
             }
         }
@@ -128,7 +169,7 @@ public partial class MainForm
     // Freeze=false 的四格不是"参数"：两枚模型选中项与两枚模式条开关 = 导航/即时开关，自己就是落点。
     // Home=LlamaSection 的格子家底在 llama_models.ini 的模型段里（DEC-079），明细按落点分两组报。
 
-    internal enum ParamHome { Launcher, LlamaSection, NinferSection }
+    internal enum ParamHome { Launcher, LlamaSection, NinferSection, SeppiaSection }
     // internal（第 0 轮 DEC-094）：模块表里那一行「保存时本模块要写家底吗」的返回类型，不能比 ModuleView 更严
     internal enum SegWrite { Nothing, Wrote, Failed }
     internal sealed record ParamField(string Name, string Label, ParamHome Home, Func<Settings, string> Get,
@@ -200,6 +241,10 @@ public partial class MainForm
         new(nameof(Settings.NinferPool), "设备池", ParamHome.NinferSection, s => s.NinferPool, (s, v) => s.NinferPool = v),
         new(nameof(Settings.NinferPrefill), "分块预填充", ParamHome.NinferSection, s => s.NinferPrefill, (s, v) => s.NinferPrefill = v),
         new(nameof(Settings.NinferHostKib), "主机缓存", ParamHome.NinferSection, s => s.NinferHostKib, (s, v) => s.NinferHostKib = v),
+        // 2026-12-19：并发数（--max-concurrency，只有 engine = main 的段有这一格）。**必须进这张表** ——
+        // 漏了它「保存」就不会因它点亮、「关窗」也不会把它列进待确认明细，而手动「加载」吃界面草稿（DEC-135），
+        // 实际效果是"改了看着直接生效、其实一个字节都没落盘"（他 2026-12-19 实跑点名的就是这一条）。
+        new(nameof(Settings.NinferConcurrency), "并发数", ParamHome.NinferSection, s => s.NinferConcurrency, (s, v) => s.NinferConcurrency = v),
         new(nameof(Settings.NinferSpec), "投机方式", ParamHome.NinferSection, s => s.NinferSpec, (s, v) => s.NinferSpec = v),
         new(nameof(Settings.NinferDraft), "投机深度", ParamHome.NinferSection, s => s.NinferDraft, (s, v) => s.NinferDraft = v),
         new(nameof(Settings.NinferExtraArgs), "附加参数", ParamHome.Launcher, s => s.NinferExtraArgs, (s, v) => s.NinferExtraArgs = v),
@@ -209,6 +254,20 @@ public partial class MainForm
         new(nameof(Settings.NinferTopK), "top-k", ParamHome.NinferSection, s => s.NinferTopK, (s, v) => s.NinferTopK = v),
         new(nameof(Settings.NinferPresence), "presence-penalty", ParamHome.NinferSection, s => s.NinferPresence, (s, v) => s.NinferPresence = v),
         new(nameof(Settings.NinferLmHead), "草稿头模式", ParamHome.NinferSection, s => Bool01(s.NinferLmHead), (s, v) => s.NinferLmHead = v == "1", Show: BoolWord),
+        // —— 高级区 + 卡1/卡2：Seppia 一套（第四模块，2026-12-22；家底在 seppia.ini）——
+        new(nameof(Settings.SeppiaPort), "监听端口", ParamHome.Launcher, s => s.SeppiaPort, (s, v) => s.SeppiaPort = v),
+        new(nameof(Settings.SeppiaEffort), "思考深度", ParamHome.SeppiaSection, s => s.SeppiaEffort, (s, v) => s.SeppiaEffort = v),
+        new(nameof(Settings.SeppiaCtx), "上下文", ParamHome.SeppiaSection, s => s.SeppiaCtx, (s, v) => s.SeppiaCtx = v),
+        new(nameof(Settings.SeppiaKv), "KV 精度", ParamHome.SeppiaSection, s => s.SeppiaKv, (s, v) => s.SeppiaKv = v),
+        new(nameof(Settings.SeppiaVision), "视觉", ParamHome.SeppiaSection, s => Bool01(s.SeppiaVision), (s, v) => s.SeppiaVision = v == "1", Show: BoolWord),
+        new(nameof(Settings.SeppiaExtraArgs), "附加参数", ParamHome.SeppiaSection, s => s.SeppiaExtraArgs, (s, v) => s.SeppiaExtraArgs = v),
+        new(nameof(Settings.SeppiaTemperature), "temperature", ParamHome.SeppiaSection, s => s.SeppiaTemperature, (s, v) => s.SeppiaTemperature = v),
+        new(nameof(Settings.SeppiaTopP), "top-p", ParamHome.SeppiaSection, s => s.SeppiaTopP, (s, v) => s.SeppiaTopP = v),
+        new(nameof(Settings.SeppiaTopK), "top-k", ParamHome.SeppiaSection, s => s.SeppiaTopK, (s, v) => s.SeppiaTopK = v),
+        new(nameof(Settings.SeppiaMinP), "min-p", ParamHome.SeppiaSection, s => s.SeppiaMinP, (s, v) => s.SeppiaMinP = v),
+        new(nameof(Settings.SeppiaPresence), "presence-penalty", ParamHome.SeppiaSection, s => s.SeppiaPresence, (s, v) => s.SeppiaPresence = v),
+        new(nameof(Settings.SeppiaRepeatPenalty), "repeat-penalty", ParamHome.SeppiaSection, s => s.SeppiaRepeatPenalty, (s, v) => s.SeppiaRepeatPenalty = v),
+        new(nameof(Settings.SeppiaMaxBatch), "并发数", ParamHome.SeppiaSection, s => s.SeppiaMaxBatch, (s, v) => s.SeppiaMaxBatch = v),
         // —— 不是"参数改动"的四格（脏判定仍认，落盘不冻结）——
         new(nameof(Settings.Model), "模型选中", ParamHome.Launcher, s => s.Model, (s, v) => s.Model = v, Freeze: false),
         new(nameof(Settings.LlamaModel), "llama 段选中", ParamHome.LlamaSection, s => s.LlamaModel, (s, v) => s.LlamaModel = v, Freeze: false),
@@ -330,6 +389,8 @@ public partial class MainForm
         _paramBaseline = ParamSignature();
         RefreshSaveButton();
     }
+
+
 
     // ---------------- INI 持久化 ----------------
 

@@ -27,13 +27,15 @@ public partial class MainForm
     static string _strataListStamp = "";
     static string _llamaListStamp = "";
     static string _ninferListStamp = "";
+    static string _seppiaListStamp = "";
 
-    /// <summary>自检用：把三个戳清成"未知"（下一趟调用必定当成"变了"）。</summary>
+    /// <summary>自检用：把四个戳清成"未知"（下一趟调用必定当成"变了"）。</summary>
     internal static void ResetModelListStampsForTest()
     {
         _strataListStamp = "";
         _llamaListStamp = "";
         _ninferListStamp = "";
+        _seppiaListStamp = "";
     }
 
     /// <summary>Strata 侧列表戳 = Root 下这一堆 <c>strata-*.json</c> 的「文件名 + 原件时刻 + 字节数」摘要。
@@ -67,6 +69,9 @@ public partial class MainForm
     /// <summary>Ninfer 侧列表戳 = <c>ninfer_models.ini</c> 的「原件时刻 + 字节数」。</summary>
     internal string NinferListStamp() => ListStampOfFile(NinferIniPath());
 
+    /// <summary>Seppia 侧列表戳 = <c>seppia.ini</c> 的「原件时刻 + 字节数」。</summary>
+    internal string SeppiaListStamp() => ListStampOfFile(SeppiaIniPath());
+
     /// <summary>文件不在给固定串「missing」而不是空串 —— 空串是"判不了"，而"整份文件被删掉"是一件**要跟上的变化**。</summary>
     static string ListStampOfFile(string path)
     {
@@ -91,6 +96,7 @@ public partial class MainForm
         if (key == LlamaKey) return RescanLlamaIfChanged();
         if (key == NinferKey) return RescanNinferIfChanged();
         if (key == StrataKey) return RescanStrataIfChanged();
+        if (key == SeppiaKey) return RescanSeppiaIfChanged();
         return false;
     }
 
@@ -133,6 +139,20 @@ public partial class MainForm
         LogN($"模型列表已按文件重扫：{_ninferModels.Count} 个 Ninfer 模型");
         LogRescanDiff(before, _ninferModels, LogN);
         ApplyRescanResult(NinferKey, LogN);
+        return true;
+    }
+
+    bool RescanSeppiaIfChanged()
+    {
+        if (!ModuleRegistry.SeppiaEnabled(_config.Current)) return false;
+        var stamp = SeppiaListStamp();
+        if (stamp.Length == 0 || stamp == _seppiaListStamp) return false;
+        _seppiaListStamp = stamp;
+        var before = _seppiaModels.Select(m => m.Tag).ToList();
+        _seppiaModels = ScanSeppiaModels();
+        LogP($"模型列表已按文件重扫：{_seppiaModels.Count} 个 Seppia 模型");
+        LogRescanDiff(before, _seppiaModels, LogP);
+        ApplyRescanResult(SeppiaKey, LogP);
         return true;
     }
 

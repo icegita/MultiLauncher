@@ -58,6 +58,12 @@ public partial class MainForm
             if (_llamaProcess is { HasExited: false } && _llamaActivePort == port) return $"端口 {port} 上是本启动器拉起的 llama-server";
             if (_llamaExternal && LlamaPortValue() == port) return $"端口 {port} 上是外部拉起的 llama-server";
         }
+        if (_ninferProcess is { HasExited: false } && _ninferActivePort == port) return $"端口 {port} 上是本启动器拉起的 Ninfer 引擎";
+        if (_ninferExternal && NinferServicePortValue() == port) return $"端口 {port} 上是外部拉起的 Ninfer 引擎";
+        if (_seppiaProcess is { HasExited: false } && _seppiaActivePort == port) return $"端口 {port} 上是本启动器拉起的 Seppia 引擎";
+        if (_seppiaExternal && SeppiaServicePortValue() == port) return $"端口 {port} 上是外部拉起的 Seppia 引擎";
+        if (SeppiaGatewayUp && SeppiaGateway!.Port == port) return $"端口 {port} 是 Seppia 网关的公开端口";
+        if (NinferGatewayUp && GatewayFor(ModelEntry.BackendNinfer)!.Port == port) return $"端口 {port} 是 Ninfer 网关的公开端口";
         if (TryFindListenerOnPort(port, out var pid, out var name))
         {
             if (pid == Environment.ProcessId) return $"端口 {port} 上是本启动器自己的监听";
@@ -75,7 +81,7 @@ public partial class MainForm
         if (!TryFindListenerOnPort(port, out var pid, out var name)) return true;   // 端口上已经没人了
         // 台账防护（DEC-024）：端口上是**本启动器拉起的**进程时，绝不在这里结束——
         // 曾有过"llama 被误报成外部 Strata"的路径，若顺着它确认就会误杀自己的 llama（BUG-023 的附加险情）
-        if (pid == _process?.Id || pid == _llamaProcess?.Id)
+        if (pid == _process?.Id || pid == _llamaProcess?.Id || pid == _ninferProcess?.Id || pid == _seppiaProcess?.Id)
         {
             Log($"端口 {port} 上是本启动器拉起的 {name}（PID {pid}）：不通过「结束外部进程」处理，请用对应模块的「停止」或改端口");
             return false;

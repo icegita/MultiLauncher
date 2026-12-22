@@ -210,10 +210,24 @@ public partial class MainForm
         var cutoff = _logClearedAt.TryGetValue(_activeModule, out var c) ? c : DateTime.MinValue;
         if (at <= cutoff) return;
         if (_config.Current.FilterDebugInfo && IsNoise(text)) return;
-        // ③ 节流（2026-10-03，DEC-038）：Strata 的每秒进度行只每 5 秒放一条上界面。
-        // 历史与日志文件照写**全量**（和「过滤调试信息」同一口径：只影响界面）；用户口径=大概了解，不要精确平均。
-        if (IsProgressSpam(text) && !ProgressAllowed(ref _lastProgressShown, at)) return;
-        _txtLog.AppendText(LogLine(at, text, withDate: false) + Environment.NewLine);
+        // 2026-12-23（他反馈 Seppia 日志太乱）：界面整理成关键信息（文件/历史仍是引擎原文；关掉过滤看全量）。
+        // 同日追加（DEC-256）：chat + perf 两条合并成一行（配对缓冲在 SeppiaLogMerger；配不上的超时按单行吐，不丢行）。
+        if (_config.Current.FilterDebugInfo && key == "seppia")
+        {
+            _seppiaLogMerger.Feed(text, at, AppendShownLogLine);
+            return;
+        }
+        AppendShownLogLine(at, text);
+    }
+
+    /// <summary>界面显示一行（节流 + 追加 + 上限重建）；普通路径与 Seppia 合并路径共用。
+    /// ③ 节流（2026-10-03，DEC-038）：Strata 的每秒进度行只每 5 秒放一条上界面。
+    /// 历史与日志文件照写**全量**（和「过滤调试信息」同一口径：只影响界面）；用户口径=大概了解，不要精确平均。</summary>
+    void AppendShownLogLine(DateTime at, string shown)
+    {
+        if (shown.Length == 0) return;
+        if (IsProgressSpam(shown) && !ProgressAllowed(ref _lastProgressShown, at)) return;
+        _txtLog.AppendText(LogLine(at, shown, withDate: false) + Environment.NewLine);
         _txtLog.SelectionStart = _txtLog.TextLength;
         _txtLog.ScrollToCaret();
         // DEC-111③：实时这一路只有 AppendText、以前没有上限（只有切页/清屏走 RebuildLogView 才按 5000 行截）。
@@ -232,6 +246,7 @@ public partial class MainForm
     void LogS(string text) => Log(text, "strata");
     void LogL(string text) => Log(text, "llama");
     void LogN(string text) => Log(text, "ninfer");      // DEC-096：第三个模块一条通道（LogActive 那一路由模块表给键）
+    void LogP(string text) => Log(text, "seppia");      // 2026-12-22：第四个模块（Seppia）一条通道
     // 日志归属（DEC-047/092）：跟着当前激活模块那一路走，通道键由模块表给
     internal void LogActive(string text) => Log(text, ActiveView.LogKey);
 
@@ -250,6 +265,15 @@ public partial class MainForm
         var sb = new StringBuilder();
         var lastProgress = DateTime.MinValue;      // 节流窗口在重建时从头算（DEC-038：切页看到的和本页实时滚动的同一判据）
         int lines = 0;
+        void Emit(DateTime when, string shown)
+        {
+            if (shown.Length == 0) return;
+            if (IsProgressSpam(shown) && !ProgressAllowed(ref lastProgress, when)) return;
+            sb.Append(LogLine(when, shown, withDate: false)).Append(Environment.NewLine);
+            lines++;
+        }
+        // DEC-256：Seppia 页用同一条配对逻辑重放（实时合并过的 chat+perf 在重建后仍是同一行）
+        var seppiaMerger = _config.Current.FilterDebugInfo && _activeModule == "seppia" ? new SeppiaLogMerger() : null;
         // DEC-111③：重建这一路也吃同一条上限 —— 内存历史在实时路径上会被 Log 截到 5000，但播种/异常路径可能更长，
         // 框里只该看到最近这么多行（否则"上限"就成了只在一条路径上生效的判据）。
         foreach (var (at, key, text) in _logHistory.Skip(Math.Max(0, _logHistory.Count - LogHistoryMaxLines)))
@@ -257,10 +281,23 @@ public partial class MainForm
             if (key != "launcher" && key != _activeModule) continue;
             if (at <= cutoff) continue;
             if (_config.Current.FilterDebugInfo && IsNoise(text)) continue;
-            if (IsProgressSpam(text) && !ProgressAllowed(ref lastProgress, at)) continue;
-            sb.Append(LogLine(at, text, withDate: false)).Append(Environment.NewLine);
+            if (seppiaMerger is not null && key == "seppia")
+            {
+                seppiaMerger.Feed(text, at, Emit);
+                continue;
+            }
+            var shown = text;
+            if (_config.Current.FilterDebugInfo && key == "seppia")
+            {
+                shown = SeppiaLogForUi(text);
+                if (shown.Length == 0) continue;
+            }
+            if (IsProgressSpam(shown) && !ProgressAllowed(ref lastProgress, at)) continue;
+            sb.Append(LogLine(at, shown, withDate: false)).Append(Environment.NewLine);
             lines++;
         }
+        seppiaMerger?.Flush(DateTime.MaxValue, 0, Emit);
+        _seppiaLogMerger.Clear();                 // 实时缓冲由历史重放接管（切页 / 清屏 / 超限重建后不留旧项）
         _lastProgressShown = lastProgress;        // 接着滚的实时行继续按同一窗口节流
         _logBoxLines = lines;                     // DEC-111③：框里现在到底几行，重建之后要归案
         _txtLog.Text = sb.ToString();
@@ -471,20 +508,23 @@ public partial class MainForm
         v.Text = SidebarVersionText(_activeModule, ActiveBackend,
             NinferVersionForSettings,
             ModuleRegistry.LlamaEnabled(_config.Current) ? LlamaIni.RuntimeVersion(_config.Current.LlamaDir) : "-",
-            _engineVersion.Length > 0 ? "v" + _engineVersion : "-");
+            _engineVersion.Length > 0 ? "v" + _engineVersion : "-",
+            ModuleRegistry.SeppiaEnabled(_config.Current) ? SeppiaVersionForSettings() : "-");
     }
 
     /// <summary>左栏「版本」行显示什么（纯判据）：见 <see cref="UpdateVersionRowValue"/>。
     /// 两个版本串（llama 的运行时版本 / strata 的引擎版本）由调用方算好传进来（带 "v" 前缀或 "-"），
     /// 这一层只按模块分流 + 兜底 —— 别把读文件/拉子进程的活搬进来（自检要穷举它）。</summary>
     internal static string SidebarVersionText(string key, string ninferBackend,
-        Func<string> winVersion, string llamaVersion, string strataVersion) => key switch
+        Func<string> winVersion, string llamaVersion, string strataVersion, string seppiaVersion = "") => key switch
     {
         NinferKey => ShortVersionForSidebar(winVersion()),
         LlamaKey => llamaVersion.Length > 0 ? llamaVersion : "-",
         // 2026-10-15（他拍）：strata 报引擎版本（engine/BUILD.json 那份 = 实际跑着的产物）。
         // 源码版本只在"改了源码没重编"时与它分叉，那种情况走日志（RefreshVersions），不上界面。
         StrataKey => strataVersion.Length > 0 ? strataVersion : "-",
+        // Seppia（第四模块，2026-12-22）：seppia.exe --version 那一行（无自动更新链）
+        SeppiaKey => seppiaVersion.Length > 0 ? ShortVersionForSidebar(seppiaVersion) : "-",
         _ => "",
     };
 

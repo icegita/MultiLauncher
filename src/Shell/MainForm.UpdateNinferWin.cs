@@ -15,6 +15,14 @@ public partial class MainForm
         // 同 WSL 链那道闸的口径（DEC-109 顺手补齐）：测试态一个字都不做 —— 这条检查会拉 nvidia-smi、
         // 发起一次真实下载、还读一遍 1.5 GB 的 exe；自检/出图台一律不许有这些副作用（DEC-097⑥ 那条老规矩）。
         if (VersionProbeDisabledForTest) { LogN("测试态：不真查更新（自检/出图台）"); return; }
+        // 2026-12-19 按段选引擎：这条链只认 `ninfer-serve-89.exe`（一支 exe 一个资产），
+        // 新主线引擎（engine = main）走另一条链（设置页的 zip 直链，见 MainForm.UpdateNinferMain.cs）——
+        // 硬跑会把主线 exe 换成旧环那一支（静默降级），所以这里按段分派，旧链本段一个字未改。
+        if (string.Equals(NinferEngineOfCurrentSelection(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+        {
+            NinferCheckUpdateMain();
+            return;
+        }
         if (_ninferUpdating) return;
         var s = _config.Current;
         var api = LlamaReleasesApi(s.NinferUpdateUrl);      // 通用：网页地址或 api 地址都能吃（同一个家，别再抄一份）
@@ -89,6 +97,7 @@ public partial class MainForm
             {
                 if (IsDisposed) return;
                 AdoptNinferLocal(localTag, localSha);
+                _ninferRemoteEngine = NinferIni.EngineWin;      // 2026-12-19：报价归哪套引擎（换段后旧报价不许再亮）
                 _ninferRemoteTag = rel.Tag;
                 _ninferRemoteNotes = rel.Notes;
                 _ninferRemoteUrl = rel.Url;
@@ -114,7 +123,11 @@ public partial class MainForm
     {
         // DEC-106：没有 offer 也要把**忙态的阶段名**带出去 —— WSL 那条链的"检查中/重编中"也要让第三行说得出来；
         // 空串时第三行退回既有那句"正在查询最新发布…"（WIN 链检查那一段，与之前一字不差）。
-        if (_ninferRemoteTag.Length == 0 || (!_ninferHasUpdate && !_ninferSkippedShown))
+        // 2026-12-19 按段选引擎：报价归**探到它的那一套引擎**（`_ninferRemoteEngine`）—— 换段之后
+        // 另一套引擎的旧报价不许亮（连左栏那枚小箭头也不许亮），要升就按新段再查一次。
+        var engine = NinferEngineOfCurrentSelection();
+        if (_ninferRemoteTag.Length == 0 || (!_ninferHasUpdate && !_ninferSkippedShown)
+            || !string.Equals(_ninferRemoteEngine, engine, StringComparison.OrdinalIgnoreCase))
             return new UpdateOffer(false, "", "", "跳过", _ninferPhase, _ninferFrac, false);
         var when = _ninferRemotePublished.Length >= 10 ? _ninferRemotePublished.Substring(0, 10) : "";
         var ver = _ninferRemoteTag + (when.Length > 0 ? " · 发布 " + when : "");
@@ -142,6 +155,7 @@ public partial class MainForm
     void ClearNinferOffer()
     {
         _ninferHasUpdate = false; _ninferSkippedShown = false;
+        _ninferRemoteEngine = "";
         _ninferRemoteTag = _ninferRemoteNotes = _ninferRemoteUrl = _ninferRemoteAssetName = _ninferRemotePublished = _ninferRemoteSha256 = "";
         _ninferRemoteAssetSize = 0;
         PokeUpdateUi();
@@ -150,6 +164,7 @@ public partial class MainForm
     // 出图/自检用：喂一条假 offer（不联网），看更新窗那一支摆位与另两窗一字不差
     internal void SetNinferOfferForTest(string tag, string published, bool skipped)
     {
+        _ninferRemoteEngine = NinferEngineOfCurrentSelection();      // 报价归当前那套引擎（否则按段分派会把它挡掉）
         _ninferRemoteTag = tag; _ninferRemotePublished = published;
         _ninferRemoteNotes = "**修复** 超池题面的重发；`ninfer-serve-89.exe` 逐资产带 sha256。\n- 只换 exe，DLL 不动";
         _ninferRemoteAssetName = "ninfer-serve-89.exe";
@@ -207,6 +222,13 @@ public partial class MainForm
     internal void NinferUpgrade()
     {
         if (_ninferUpdating) return;
+        // 2026-12-19 按段选引擎：新主线引擎的报价走另一条链（整套换 exe + DLL，见 MainForm.UpdateNinferMain.cs）。
+        // 判据认**报价归谁**而不是"当前段是谁"：探到之后换了段也不会把另一套引擎的 upgrade 跑成这一套。
+        if (string.Equals(_ninferRemoteEngine, NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+        {
+            NinferUpgradeMain();
+            return;
+        }
         if (_ninferRemoteTag.Length == 0 || _ninferRemoteUrl.Length == 0)
         {
             LogN("还没有可升级的版本：先点「检查更新」。");

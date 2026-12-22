@@ -108,9 +108,21 @@ public class Settings
     public string NinferIdleWin { get; set; } = "10";        // 空闲停服（分钟）；2026-12-16 起 Ninfer 只有 WIN 一侧，阈值只此一份
     public string GpuWakeWaitSec { get; set; } = "300";      // DEC-157 起三模块共用：请求从公开口进来时等显存/等冷起的上限（秒；可配到 600，超时回 504）。旧键 NinferWakeWaitSec 由 ParseConfigLines 认一次
     public string GpuMutex { get; set; } = "queue";         // **跨模块**显存互斥处理（DEC-157 起 Strata / llama / Ninfer 三族同一档，旧键 NinferGpuMutex 认一次）：queue 排队等 / reject 直接报错（默认排队等，DEC-083 第 6 条；DEC-097② 起 off 档已退役，旧值由 GpuMutexMode 兜成 queue）
-    public string NinferDir { get; set; } = @"D:\infer-engine\engine";  // WIN 侧引擎目录（ninfer-serve-89.exe 与 *.ninfer 件都在这）
+    public string NinferDir { get; set; } = @"D:\infer-engine\engine";  // 旧环引擎目录（段里 engine 缺省 = win：ninfer-serve-89.exe 与两个 27B 件都在这）
+    // 2026-12-19 按模型段选引擎：新主线引擎那一份目录（段里写 `engine = main` 的段用它）。
+    // 目录里放 ninfer-serve.exe 与它依赖的 6 个 DLL（avcodec-62 / avformat-62 / avutil-60 / swresample-6 / swscale-9 / z）
+    // —— DLL 只从 exe 所在目录加载，所以壳起它时 WorkingDirectory 也落在这里。
+    public string NinferDirMain { get; set; } = @"D:\infer-engine\engine\main";
     public string NinferUpdateUrl { get; set; } = "https://github.com/1314521gjy/ninfer-fusion-kvmem/releases";
                                                               // WIN 那条更新链的发布页（网页或 api 地址都吃，同 llama 那条）
+    // 2026-12-19：新主线引擎（段里 engine = main）的更新源 —— 上游仓库 `sss-ninfer-4080s`，
+    // Release 里挂 `ninfer-win-x64-cuda13.zip`（exe + 那几个运行库，带 sha256）。网页或 api 地址都吃，同另三条链。
+    // 留空 = 不检查（旧环那条 GitHub 链一个字不改，两条链按段各走各的）。
+    public string NinferMainUpdateUrl { get; set; } = "https://github.com/1314521gjy/sss-ninfer-4080s";
+    // 本机装的是哪一版（DEC-097④ 同一条纪律：有出处才记）：升级成功后写 tag + 那支 exe 的 sha256；
+    // 检查时只有"记录的 sha 与现在这支 exe 逐字节相同"才认这个 tag —— 被人在本机换过就按"不是这条链装的"处理。
+    public string NinferMainInstalledTag { get; set; } = "";
+    public string NinferMainInstalledSha { get; set; } = "";
     public bool AutoStartNinfer { get; set; } = false;       // 打开启动器后自动启动 Ninfer
     public string NinferSkipVersion { get; set; } = "";      // 已跳过的远端版本（三条链各一份：Strata / llama / Ninfer）
 
@@ -129,6 +141,10 @@ public class Settings
     public string NinferSpec { get; set; } = "";                 // --spec（取值按后端各一张）
     public string NinferDraft { get; set; } = "";                // --draft-tokens
     public string NinferMaxTokens { get; set; } = "";            // --default-max-tokens
+    // 2026-12-19 按模型段选引擎：并发数（--max-concurrency）**只有 engine = main 的段有这一格**
+    //（旧环那代硬拒 mc>1，给格子 = 给陷阱）。名字沿用 WSL 时代退役的那个键（已在 RetiredCurrentKeys 里），
+    // 所以它不落 [Current]、只当界面载体。
+    public string NinferConcurrency { get; set; } = "";
     // （NinferSharedPrefix 整属性已删 —— DEC-107 他第 1 条「去掉共享前缀上限」：界面不再管这枚旗标，
     //   段里写着的 `--max-shared-prefixes 0` 原样透传；旧 ini 里那个键读到就命中"没这个属性"被忽略，
     //   随下次保存自然消失 —— 口径同 LowRam，DEC-075）
@@ -139,6 +155,36 @@ public class Settings
     public string NinferPresence { get; set; } = "";             // --presence-penalty
     public string NinferEffort { get; set; } = "";               // --default-reasoning-effort（空白 = 不写这枚旗标）
     public bool NinferLmHead { get; set; }                       // --lm-head-draft
+
+    // ================= Seppia（第四模块，2026-12-22；外部引擎 F:\Seppia\bin\seppia.exe）=================
+    // 服务/身份/端口/开关落 [Current]（反射读写）；模型那一档的路径与参数是界面载体，
+    // 家底在 data\config\seppia\seppia.ini（随 RetiredCurrentKeys 不落 [Current]，见 MainForm.SeppiaConfig.cs）。
+    public bool EnableSeppia { get; set; } = true;               // Seppia 模块
+    public string SeppiaModel { get; set; } = "";                // 选中的模型 tag（第一阶段只有一个固定档）
+    public string SeppiaDir { get; set; } = @"F:\Seppia";        // Seppia 安装目录（exe = bin\seppia.exe）
+    public string SeppiaPort { get; set; } = "8070";             // 公开端口（壳网关听的口）
+    public string SeppiaInternalPort { get; set; } = "";         // 引擎实际绑的内部口；留空 = 公开口 + 1（8071），撞车自动避让
+    public string SeppiaIdleWin { get; set; } = "10";            // 空闲停服（分钟）
+    public bool AutoStartSeppia { get; set; } = true;            // 打开启动器后自动启动 Seppia 网关（2026-12-22 改默认 True）
+    public bool SeppiaAutoStartMigrated { get; set; } = false;   // 一次性迁移标记：旧 ini 缺这个键时把 AutoStartSeppia 升成 True
+    public string SeppiaUpdateUrl { get; set; } = "https://github.com/sfumato-ai/seppia";   // 远端仓库 / releases 地址
+    public string SeppiaSkipVersion { get; set; } = "";          // 跳过的那一版 tag
+    public string SeppiaModelPath { get; set; } = @"F:\Seppia\models\Agentic387-UD-IQ4_XS\Qwen4-35B-A3B-Agentic387-UD-IQ4_XS.gguf";
+    public string SeppiaDrafterPath { get; set; } = @"F:\Seppia\models\dflash2";
+    public string SeppiaVisionPath { get; set; } = @"F:\Seppia\models\mmproj-BF16.gguf";
+    public string SeppiaCtx { get; set; } = "524288";            // --ctx（所有并发槽共享的 KV 池上限）
+    public string SeppiaKv { get; set; } = "int8";               // KV 精度：int8（默认，上限 1M）/ seal2（2-bit，上限 2M）
+    public string SeppiaEffort { get; set; } = "xhigh";          // --default-effort；空白 = 不写这枚旗标
+    public bool SeppiaVision { get; set; } = true;               // 视觉：关 = 不传 --vision 与 vision 量化
+    public string SeppiaExtraArgs { get; set; } = "";            // 原样追加到命令行末尾（走参数护栏）
+    // 高级区：采样六格（空白 = 不写，用引擎默认）+ 并发数（--max-batch，默认 1，上限 16）
+    public string SeppiaTemperature { get; set; } = "";          // --temperature [0,2]
+    public string SeppiaTopP { get; set; } = "";                 // --top-p (0,1]
+    public string SeppiaTopK { get; set; } = "";                 // --top-k 整数，0 = off
+    public string SeppiaMinP { get; set; } = "";                 // --min-p [0,1]
+    public string SeppiaPresence { get; set; } = "";             // --presence-penalty [-2,2]
+    public string SeppiaRepeatPenalty { get; set; } = "";        // --repeat-penalty >0（1 = off）
+    public string SeppiaMaxBatch { get; set; } = "1";            // --max-batch 1..16
 
     public string LlamaCtx { get; set; } = "";               // llama 卡2「上下文」= ini 段的 ctx-size（DEC-079 起可编辑、住段里，不再落 [Current]）
     public string LlamaKv { get; set; } = "";                // llama 卡2「KV 精度」= cache-type-k / cache-type-v 的显示串「k / v」

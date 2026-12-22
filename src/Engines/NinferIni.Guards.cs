@@ -67,7 +67,17 @@ internal static partial class NinferIni
     /// <summary>下拉保留的五档（次序 = 原九档里剩下的那一段顺序）。</summary>
     internal static readonly string[] KvChoices = { "fp8", "nvfp4", "k8v4", "rk8v4", "rk4v4-e8" };
 
-    /// <summary>设备池（--kv-capacity）WIN 三档；&lt;17920 与 auto 一律拒绝启动（ValueProblem 那一条）。</summary>
+    /// <summary>新主线引擎（engine = main）的 KV 精度表：在旧五档基础上补回 `rk4v4` ——
+    /// 那是本轮实测的性价比档（512K c1 free 3.90 GiB / decode 586），旧环那一代把它批掉过，新引擎这边要用。</summary>
+    internal static readonly string[] KvChoicesMain = { "fp8", "rk4v4", "rk4v4-e8", "rk8v4", "k8v4", "nvfp4" };
+
+    /// <summary>按**段级 engine** 取 KV 精度下拉项表（win = 旧五档，main = 补回 rk4v4 那六档）。
+    /// 校验白名单不分引擎（<see cref="AllowedKvDtypes"/> 九档照旧）。</summary>
+    public static string[] KvDtypesForEngine(string engine) =>
+        string.Equals((engine ?? "").Trim(), EngineMain, StringComparison.OrdinalIgnoreCase) ? KvChoicesMain : KvChoices;
+
+    /// <summary>设备池（--kv-capacity）旧环引擎三档；&lt;17920 与 auto 一律拒绝启动（ValueProblem 那一条）。
+    /// 新主线引擎不认这三档（它要求 kv-capacity ≥ max-context，容量跟着上下文走），见 <see cref="ValueProblem"/> 的 main 分支。</summary>
     public static readonly string[] WinPools = { "55296", "34816", "17920" };
     /// <summary>分块预填充（--prefill-chunk）WIN 三档；&gt;4,096 拒绝启动（ArgvProblemWin 那一条）。</summary>
     public static readonly string[] WinPrefills = { "4096", "2048", "1024" };
@@ -77,9 +87,16 @@ internal static partial class NinferIni
     //   随 DEC-107 退役：前者改输入框（校验只要求 ≥1 整数）、后者整格去掉（旗标从段里透传，护栏仍在）。
     //   投机方式的取值表仍在下面（WslSpecs / WinSpecs —— 起前校验的白名单）。）
 
-    /// <summary>WIN 那条环的起前上限（原型对照表点名的两档数值护栏）。
-    /// 返回值 = null 表示没问题，否则是给用户看的那一句（拒绝启动，不放行）。</summary>
-    internal static string? ArgvProblemWin(IReadOnlyList<string> tokens)
+    /// <summary>旧环引擎（engine = win，缺省）的起前上限（原型对照表点名的两档数值护栏）。
+    /// 返回值 = null 表示没问题，否则是给用户看的那一句（拒绝启动，不放行）。
+    /// 新主线引擎走 <see cref="ArgvProblem"/> 的 main 分支（少一条 max-shared-prefixes）。</summary>
+    internal static string? ArgvProblemWin(IReadOnlyList<string> tokens) => ArgvProblem(EngineWin, tokens);
+
+    /// <summary>按段级 engine 分派的 argv 层护栏（2026-12-19）。
+    /// · win = 原样（预填充 ≤4,096 / 主机缓存 ≤16,384 / 共享前缀只认 0）；
+    /// · main = 前两条照旧适用（新引擎也吃这两个上限，实测 1,024 与 4,096 都跑过），
+    ///   **共享前缀那条不适用**（那是旧环超池重发的打砖判据，新引擎的默认值 = max(mc,7)，非 0 是正常写法）。</summary>
+    internal static string? ArgvProblem(string engine, IReadOnlyList<string> tokens)
     {
         var pre = FlagValue(tokens, "prefill-chunk");
         if (pre is not null && double.TryParse(pre, System.Globalization.NumberStyles.Float,
@@ -89,30 +106,73 @@ internal static partial class NinferIni
         if (host is not null && double.TryParse(host, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var hk) && hk > 16384)
             return $"主机缓存 {host} MiB 大于 16,384：256K 以内实测无收益、纯吃内存。";
+        if (string.Equals((engine ?? "").Trim(), EngineMain, StringComparison.OrdinalIgnoreCase)) return null;
         var shared = FlagValue(tokens, "max-shared-prefixes");
         if (shared is not null && shared != "0")
             return $"共享前缀上限写了 {shared}：这条环只认 0 —— 非 0 会让超池题面逐字节重发，把实例打砖（此后全部 503）。";
         return null;
     }
 
+    /// <summary>新主线引擎（engine = main）的硬判据：`kv-capacity` 必须 ≥ `max-context`
+    /// （引擎自己也硬校验，壳先拦并说清原因；512K 档 = 524288/524288 是实测跑通的边界值）。
+    /// 返回 null = 放行。只有 main 段判这一条 —— 旧环那一代的对应判据是反方向的
+    /// 「上下文 &gt; 设备池」（`MainForm.CtxVsPoolProblem` + <see cref="HostPages"/> 那条页数不等式）。</summary>
+    internal static string? KvCapacityVsContextProblem(string engine, string? maxContext, string? kvCapacity)
+    {
+        if (!string.Equals((engine ?? "").Trim(), EngineMain, StringComparison.OrdinalIgnoreCase)) return null;
+        // 任一格留空 / 写了 auto / 读不成整数 = 这条不判（口径同 DEC-067：判不了就别拿猜出来的数拒绝启动）
+        if (!long.TryParse((maxContext ?? "").Trim(), out var c) || !long.TryParse((kvCapacity ?? "").Trim(), out var p)) return null;
+        if (c <= 0 || p <= 0 || p >= c) return null;
+        return $"设备池（--kv-capacity）{p} 小于上下文（max-context）{c}：新引擎硬要求 kv-capacity ≥ max-context" +
+               "（或把 max-context 降到 ≤ 设备池）。这条不满足 = 引擎起身几秒就 FATAL。";
+    }
+
+    /// <summary>新主线引擎（engine = main）的思考那对互斥：`--no-thinking` 与 `--default-reasoning-effort`
+    /// **同时出现在实际命令行上** = 引擎当场 `--default-reasoning-effort conflicts with --no-thinking` 并 exit 1
+    /// （2026-12-19 实跑日志抓到的就是这一条：段里 `no-thinking = true` 原样透传、界面「思考深度」按界面值追加，
+    /// 两条路各走各的，拼起来必然是一把起不来的命令行）。壳在这里拦并点名两处落点 —— **不静默摘任何一枚**
+    /// （口径同 DEC-088/DEC-136：护栏只换时机不换结论，段里的写法归用户改）。
+    /// 只判 engine = main：旧环那一代没见引擎拒这对组合，判据一字不动。</summary>
+    internal static string? ThinkingConflictProblem(string engine, IReadOnlyList<string> tokens)
+    {
+        if (!string.Equals((engine ?? "").Trim(), EngineMain, StringComparison.OrdinalIgnoreCase)) return null;
+        if (!HasFlag(tokens, "no-thinking")) return null;
+        var effort = FlagValue(tokens, "default-reasoning-effort");
+        if (effort is null || effort.Trim().Length == 0) return null;
+        return $"这一把命令行同时有 `--no-thinking` 与 `--default-reasoning-effort {effort.Trim()}`：" +
+               "新主线引擎判这两枚互斥（`--default-reasoning-effort conflicts with --no-thinking`），起几秒就退。\n\n" +
+               "两枚只能留一个：**想开思考**就把 ninfer_models.ini 这一段里的 `no-thinking = true` 删掉" +
+               "（它界面上没有格子，壳原样透传，不会替你删）；**不想思考**就把「思考深度」那一格留空" +
+               "（留空 = 不写这枚旗标）。";
+    }
+
     public const string BackendWin = "win";
     public const string BackendWsl = "wsl";
 
-    /// <summary>界面值 → argv 旗标（WSL 与 WIN 各自那一圈格子；表外的组合在这里就拦掉，
-    /// 不等引擎用一份静默答错的配置起来）。返回 null = 没问题，否则是给用户看的第一条原因。</summary>
-    internal static string? ValueProblem(string flag, string value, string backend)
+    /// <summary>界面值 → argv 旗标（这一页那一圈格子；表外的组合在这里就拦掉，
+    /// 不等引擎用一份静默答错的配置起来）。返回 null = 没问题，否则是给用户看的第一条原因。
+    /// <paramref name="engine"/> = 这一段归哪套引擎（2026-12-19）：win（缺省）走旧环那套判据一字未改；
+    /// main = 新主线引擎，`kv-capacity` 不再是"设备池三档"（容量跟着 max-context 走、允许 auto），
+    /// 共享前缀上限也不再只认 0（见 <see cref="ArgvProblem"/>）。</summary>
+    internal static string? ValueProblem(string flag, string value, string backend, string engine = EngineWin)
     {
         var v = (value ?? "").Trim();
         if (v.Length == 0) return null;                     // 留空 = 不写这枚旗标 = 引擎默认
+        bool main = string.Equals((engine ?? "").Trim(), EngineMain, StringComparison.OrdinalIgnoreCase);
         switch (flag)
         {
             case "max-context":
             case "kv-capacity":
                 if (flag == "kv-capacity" && string.Equals(v, "auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    // 新引擎的 auto = context-cache 按可用显存当场定容量（它自己仍硬校验 kv-capacity ≥ max-context）；
+                    // 旧环那一代缺了这条会被逐字节重发打砖，所以只放 main 这一侧。
+                    if (main) return null;
                     return "设备池（--kv-capacity）不接受 auto：auto 会让引擎按可用显存当场决定池子，" +
                            "而这条环的「主机池 + 设备池 ≥ 逻辑上下文」就没人算了（实测超池会逐字节重发把实例打砖）。";
+                }
                 if (!long.TryParse(v, out var n) || n < 1) return flag + " 必须是正整数（或留空 = 不写）";
-                if (flag == "kv-capacity" && n < 17920)
+                if (flag == "kv-capacity" && !main && n < 17920)
                     return $"设备池 {n} 太小：这条环已测下限是 4,032 token（63 页），17,920 以下会把每轮可搬回的页数压薄到未验证区。";
                 return null;
             case "pending-timeout-ms":
@@ -136,7 +196,7 @@ internal static partial class NinferIni
                     return flag + " 得是个数（或留空 = 不写）";
                 // DEC-088 批复：原「只读」那批改判成格子，**护栏只换时机不换结论** ——
                 // 这三档上限从"界面上打不开"改成"起前拒绝并说明"（对照表 WIN 那一张的最后一行）。
-                if (flag == "max-shared-prefixes" && num != 0)
+                if (flag == "max-shared-prefixes" && !main && num != 0)
                     return "共享前缀上限只认 0：非 0 会让超池题面逐字节重发，把实例打砖（此后全部 503）。";
                 if (backend == BackendWin && flag == "prefill-chunk" && num > 4096)
                     return "分块预填充不能大于 4,096：这条环实测会在 57K 题面丢埋针（两个独立进程各复现一次）。";

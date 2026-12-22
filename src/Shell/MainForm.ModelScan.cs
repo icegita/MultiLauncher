@@ -180,14 +180,18 @@ public partial class MainForm
         bool strataOn = ModuleRegistry.StrataEnabled(_config.Current);
         bool llamaOn = ModuleRegistry.LlamaEnabled(_config.Current);
         bool ninferOn = ModuleRegistry.NinferEnabled(_config.Current);
+        bool seppiaOn = ModuleRegistry.SeppiaEnabled(_config.Current);
         bool wantStrata = onlyKey is null || onlyKey == ModuleRegistry.Strata.Key;
         bool wantLlama = onlyKey is null || onlyKey == ModuleRegistry.Llama.Key;
         bool wantNinfer = onlyKey is null || onlyKey == ModuleRegistry.Ninfer.Key;
+        bool wantSeppia = onlyKey is null || onlyKey == ModuleRegistry.Seppia.Key;
         if (wantStrata) _models = strataOn ? ScanModels(root) : new List<ModelEntry>();
         // llama.cpp 侧：解析家底那段 ini 出列表与估算（DEC-079 起这一份也能就地写；拉起在 MainForm.Llama.cs）
         if (wantLlama) _llamaModels = llamaOn ? ScanLlamaModels(RouterIniPath()) : new List<ModelEntry>();
         // Ninfer 侧（DEC-096）：段就是事实（2026-12-16 起单后端 WIN）
         if (wantNinfer) _ninferModels = ninferOn ? ScanNinferModels() : new List<ModelEntry>();
+        // Seppia 侧（第四模块，2026-12-22）：单固定档
+        if (wantSeppia) _seppiaModels = seppiaOn ? ScanSeppiaModels() : new List<ModelEntry>();
         EnsureActiveModuleValid();
 
         // 停用的模块连扫描日志都不打（全隐身）；本轮没重扫的模块也不打（DEC-097⑤）
@@ -210,6 +214,13 @@ public partial class MainForm
                 LogN($"  Ninfer 模型 {m.Tag} 不可用：{m.Note}");
         }
         else if (!ninferOn && _ninferModels.Count > 0) _ninferModels = new List<ModelEntry>();   // 模块停用 = 全隐身
+        if (seppiaOn && wantSeppia)
+        {
+            LogP($"已解析 {_seppiaModels.Count} 个 Seppia 模型（{SeppiaIniPath()}）");
+            foreach (var m in _seppiaModels.Where(m => !m.Ready))
+                LogP($"  Seppia 模型 {m.Tag} 不可用：{m.Note}");
+        }
+        else if (!seppiaOn && _seppiaModels.Count > 0) _seppiaModels = new List<ModelEntry>();
 
         var data = strataOn && wantStrata ? FindDataDir(root) : "";
         var unconfigured = new List<string>();
@@ -249,6 +260,7 @@ public partial class MainForm
         if (wantStrata) _strataListStamp = StrataListStamp();
         if (wantLlama) _llamaListStamp = LlamaListStamp();
         if (wantNinfer) _ninferListStamp = NinferListStamp();
+        if (wantSeppia) _seppiaListStamp = SeppiaListStamp();
     }
 
     ModelEntry? SelectedModel() => _cboModel.Selected?.Tag as ModelEntry;
@@ -296,11 +308,13 @@ public partial class MainForm
     // 第 0 轮的 bool 分岔参数换成按模块键走：三个模块三种"这件在不在显存里"的判据，
     // 再多一个模块时这里仍然是同一张 switch（加模块不许在这里长 if）。
     internal static string ModelLoadedBadgeFor(string backend, bool llamaModelLoaded,
-                                               bool strataProcessRunsThisTag, bool ninferProcessRunsThisTag)
+                                               bool strataProcessRunsThisTag, bool ninferProcessRunsThisTag,
+                                               bool seppiaProcessRunsThisTag = false)
         => backend switch
         {
             ModelEntry.BackendLlama => llamaModelLoaded ? LoadedBadgeText : "",
             ModelEntry.BackendNinfer => ninferProcessRunsThisTag ? LoadedBadgeText : "",
+            ModelEntry.BackendSeppia => seppiaProcessRunsThisTag ? LoadedBadgeText : "",
             _ => strataProcessRunsThisTag ? LoadedBadgeText : "",
         };
 
@@ -308,7 +322,8 @@ public partial class MainForm
         m.Backend,
         _llamaLoaded.Contains(m.Tag),
         _process is { HasExited: false } && string.Equals(_runningTag, m.Tag, StringComparison.OrdinalIgnoreCase),
-        NinferRunning && string.Equals(_ninferRunningTag, m.Tag, StringComparison.OrdinalIgnoreCase));
+        NinferRunning && string.Equals(_ninferRunningTag, m.Tag, StringComparison.OrdinalIgnoreCase),
+        SeppiaRunning && string.Equals(_seppiaRunningTag, m.Tag, StringComparison.OrdinalIgnoreCase));
 
     // 加载状态变了就把下拉里那几枚状态词原地刷一遍（不重建列表：重建会吞掉选中项与展开态）
     void RefreshModelBadges() => _cboModel.RefreshBadges(it =>
@@ -483,10 +498,16 @@ public partial class MainForm
         var sel = SelectedModel();
         var entry = sel is { } s0 && s0.Tag == tag
             ? s0
-            : _models.Find(m => m.Tag == tag) ?? _llamaModels.Find(m => m.Tag == tag) ?? _ninferModels.Find(m => m.Tag == tag);
+            : _models.Find(m => m.Tag == tag) ?? _llamaModels.Find(m => m.Tag == tag) ?? _ninferModels.Find(m => m.Tag == tag)
+              ?? _seppiaModels.Find(m => m.Tag == tag);
         if (entry is not null && entry.Backend == ModelEntry.BackendNinfer)
         {
             ApplyNinferRecord(tag);       // DEC-096：家底在 ninfer_models.ini 的那一段 args 里
+            return;
+        }
+        if (entry is not null && entry.Backend == ModelEntry.BackendSeppia)
+        {
+            ApplySeppiaRecord(tag);       // 2026-12-22：家底在 seppia.ini（单固定档）
             return;
         }
         if (entry is not null && entry.Backend == ModelEntry.BackendLlama)

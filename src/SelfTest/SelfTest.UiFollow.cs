@@ -24,7 +24,8 @@ internal static partial class SelfTest
                 // 写死 2 会在他选着 qwen4 时假红。
                 int strataToggles = MainForm.IsQwen4LoopModel(uiForm.SelectedTagForTest) ? 3 : 2;
                 int advExpect = strataToggles + 1 /* llama flash-attn */
-                    + (uiForm.NinferBackendForTest == NinferIni.BackendWsl ? 3 : 1);  // Ninfer：草稿头两侧都出面 + WSL 两枚
+                    + (uiForm.NinferBackendForTest == NinferIni.BackendWsl ? 3 : 1)  // Ninfer：草稿头两侧都出面 + WSL 两枚
+                    + 1 /* Seppia 视觉（2026-12-22 第四模块） */;
                 Check("高级区开关与标题都在行带里垂直居中（第 3 条：原先固定 Top、150% 下开关比行带中心高约 6px）",
                     advAlign.Count == advExpect
                     && advAlign.All(a =>
@@ -38,14 +39,16 @@ internal static partial class SelfTest
                     var tgtStrata = uiForm.ServiceActionTargetsForTest("strata");
                     var tgtLlama = uiForm.ServiceActionTargetsForTest("llama");
                     var tgtNinfer = uiForm.ServiceActionTargetsForTest("ninfer");
-                    Check("DEC-100① 三行的「启动」（含自动启动那一条）与「加载」各挂各的方法 —— Ninfer 那格 = 只立网关，不是起引擎",
+                    var tgtSeppia = uiForm.ServiceActionTargetsForTest("seppia");
+                    Check("DEC-100① 四行的「启动」（含自动启动那一条）与「加载」各挂各的方法 —— Ninfer / Seppia 那两格 = 只立网关，不是起引擎",
                         tgtStrata == ("StartServer", "StrataModelAction")
                         && tgtLlama == ("StartLlamaServer", "LlamaModelAction")
-                        && tgtNinfer == ("StartNinferGateway", "NinferModelAction"),
-                        "strata=" + tgtStrata + "｜llama=" + tgtLlama + "｜ninfer=" + tgtNinfer);
-                    Check("DEC-100①b 三个「加载/卸载」互不共用（Ninfer 曾落进 Strata 那一支 = 会去拉 Strata 引擎）",
-                        new[] { tgtStrata.ModelTarget, tgtLlama.ModelTarget, tgtNinfer.ModelTarget }.Distinct().Count() == 3,
-                        string.Join("、", tgtStrata.ModelTarget, tgtLlama.ModelTarget, tgtNinfer.ModelTarget));
+                        && tgtNinfer == ("StartNinferGateway", "NinferModelAction")
+                        && tgtSeppia == ("StartSeppiaGateway", "SeppiaModelAction"),
+                        "strata=" + tgtStrata + "｜llama=" + tgtLlama + "｜ninfer=" + tgtNinfer + "｜seppia=" + tgtSeppia);
+                    Check("DEC-100①b 四个「加载/卸载」互不共用（Ninfer 曾落进 Strata 那一支 = 会去拉 Strata 引擎）",
+                        new[] { tgtStrata.ModelTarget, tgtLlama.ModelTarget, tgtNinfer.ModelTarget, tgtSeppia.ModelTarget }.Distinct().Count() == 4,
+                        string.Join("、", tgtStrata.ModelTarget, tgtLlama.ModelTarget, tgtNinfer.ModelTarget, tgtSeppia.ModelTarget));
                     // DEC-100②：那行灯说明放得进行宽吗（DEC-107 起左栏内宽 200 = 他拍板"+10%、就近取整"，
                     // 于是"够不够"要按新行宽重算 + 「模型」二字加回来之后也要重新量）。
                     // 喂的是五位端口（18082）= 最坏情况。
@@ -96,23 +99,25 @@ internal static partial class SelfTest
                     var lx = uiForm.LightsStateForTest;
                     uiForm.SetLightsCollapsedForTest(true);
                     var lc = uiForm.LightsStateForTest;
-                    Check("折叠态：块高按折叠那一套摆（展开 = S(36 + 3×46)，折叠 = S(54)）",
-                        !lx.Collapsed && lx.BlockH == UiTheme.S(uiForm, 36 + 3 * 46)
+                    int lightRowsN = ModuleRegistry.All.Length;
+                    Check("折叠态：块高按折叠那一套摆（展开 = S(36 + N×46)，折叠 = S(54)）",
+                        !lx.Collapsed && lx.BlockH == UiTheme.S(uiForm, 36 + lightRowsN * 46)
                         && lc.Collapsed && lc.BlockH == UiTheme.S(uiForm, 54),
-                        $"展开 h={lx.BlockH}（期望 {UiTheme.S(uiForm, 36 + 3 * 46)}）/ 折叠 h={lc.BlockH}（期望 {UiTheme.S(uiForm, 54)}）");
+                        $"展开 h={lx.BlockH}（期望 {UiTheme.S(uiForm, 36 + lightRowsN * 46)}）/ 折叠 h={lc.BlockH}（期望 {UiTheme.S(uiForm, 54)}）");
                     Check("折叠按钮箭头：展开 ▾ / 折叠 ◂（与卡2「高级」同一套方向）",
                         lx.ToggleText == "▾" && lc.ToggleText == "◂", lx.ToggleText + " / " + lc.ToggleText);
                     var strip = uiForm.LightStripForTest;
                     var stripFit = uiForm.LightStripFitForTest;
                     W($"折叠态横排：需 {stripFit.Need}px / 可用 {stripFit.Room}px —— " +
                       string.Join(" ｜ ", strip.Select(s => s.Short + "『" + s.Tip + "』")));
-                    Check("折叠态三个简称横排放得进卡片内宽（量出来的数，不靠估）",
-                        strip.Count == 3 && stripFit.Need <= stripFit.Room, stripFit.Need + " / " + stripFit.Room);
+                    Check("折叠态四个简称横排放得进卡片内宽（量出来的数，不靠估）",
+                        strip.Count == 4 && stripFit.Need <= stripFit.Room, stripFit.Need + " / " + stripFit.Room);
                     var dispOf = ModuleRegistry.All.ToDictionary(m => m.Key, m => m.DisplayName);
-                    Check("折叠态简称 = Strata / llama / Ninfer（llama.cpp 全称横排放不下）",
+                    Check("折叠态简称 = Strata / llama / Ninfer / Seppia（四个模块都显示完整名，不缩成 Sep）",
                         uiForm.ShortNameForTest(MainForm.StrataKey) == "Strata"
                         && uiForm.ShortNameForTest(MainForm.LlamaKey) == "llama"
-                        && uiForm.ShortNameForTest(MainForm.NinferKey) == "Ninfer",
+                        && uiForm.ShortNameForTest(MainForm.NinferKey) == "Ninfer"
+                        && uiForm.ShortNameForTest(MainForm.SeppiaKey) == "Seppia",
                         string.Join(" / ", strip.Select(s => s.Short)));
                     Check("折叠态 tooltip = 「全称 · 完整状态（含端口）」",
                         strip.All(s => s.Tip.StartsWith(dispOf[s.Key] + " · ", StringComparison.Ordinal) && s.Tip.Contains("端口")),
@@ -120,11 +125,11 @@ internal static partial class SelfTest
                     // ---- DEC-177（他实跑点名三条：箭头不要底、灯与文字没对齐、简称被切）----
                     Check("折叠箭头 = 裸字形（Bare：不打底不描边；命中区仍是整块控件，他说点击范围可以保留）",
                         lc.ToggleBare, "Bare=" + lc.ToggleBare);
-                    var geoms = uiForm.LightGeometryForTest;      // 展开 3 行 + 折叠 3 枚，同一套摆法
+                    var geoms = uiForm.LightGeometryForTest;      // 展开 N 行 + 折叠 N 枚，同一套摆法
                     var skew = geoms.Where(g => g.DotTop + g.DotH / 2 != g.TextTop + g.TextLineH / 2
                                                 || g.DotTop < 0 || g.DotTop + g.DotH > g.RowH).ToList();
                     Check("两种态的灯心都压在文字墨迹中心那一档（= 行盒中线，实量差 ≤0.5px）且灯整块在行内",
-                        geoms.Count == 6 && skew.Count == 0,
+                        geoms.Count == 2 * ModuleRegistry.All.Length && skew.Count == 0,
                         string.Join("；", skew.Select(g => $"{g.Where}:{g.Key} 灯心 {g.DotTop + g.DotH / 2} / 文字行盒中线 {g.TextTop + g.TextLineH / 2}（两数必须相等）")));
                     var cut = geoms.Where(g => g.BoxW < g.TextNeedW).ToList();
                     Check("每枚文字要多少宽就给多少（盒子右缘不得切字；NoPadding 量字比 Label 自身窄 = 切尾巴那个坑）",
@@ -135,7 +140,7 @@ internal static partial class SelfTest
                     // ---- DEC-178（他第二轮实跑点名四条）----
                     var tips = uiForm.LightStripTipsForTest;
                     Check("折叠态提示三处同一句（盒 / 灯 / 简称各挂一份：子窗口各有 HWND，只挂父盒 = 落在字上不弹）",
-                        tips.Count == 3 && tips.All(t => t.AllOneLine && t.Dot == t.Box && t.Name == t.Box
+                        tips.Count == 4 && tips.All(t => t.AllOneLine && t.Dot == t.Box && t.Name == t.Box
                                                         && t.Box.StartsWith(dispOf[t.Key] + " · ", StringComparison.Ordinal)),
                         string.Join(" ｜ ", tips.Select(t => $"{t.Key} 盒『{t.Box}』灯『{t.Dot}』字『{t.Name}』单行={t.AllOneLine}")));
                     var ltC = uiForm.LightToggleForTest;        // 此刻 = 折叠态

@@ -30,7 +30,7 @@ public partial class MainForm
         {
             if (!NinferIni.UsableSectionName(sec.Name)) { LogN($"段名 [{sec.Name}] 不能当 model-id 用（带空格或方括号），这一条不列"); continue; }
             bool ready = true; string note = ""; string size = "";
-            var path = NinferWinArtifactPath(s, sec.File);
+            var path = NinferWinArtifactPath(s, sec.File, NinferIni.EngineOf(sec));
             if (path.Length == 0) { ready = false; note = "段里没写 file，而且引擎目录里也没有同名件"; }
             else if (!File.Exists(path)) { ready = false; note = "件不存在：" + path; }
             sec.File = path;         // 起服务用绝对路径（段里允许只写叶子名 = 相对引擎目录）
@@ -51,12 +51,13 @@ public partial class MainForm
 
     List<ModelEntry> _ninferModels = new();          // 下拉那一路用的缓存（模块表从这儿取）
 
-    /// <summary>WIN 侧件路径：段里写绝对路径就用它；只写叶子名（或写的目录换了）就到引擎目录里找同名件。
+    /// <summary>WIN 侧件路径：段里写绝对路径就用它；只写叶子名（或写的目录换了）就到**这一段自己的引擎目录**里
+    /// 找同名件（2026-12-19 起按段级 engine：win = 「引擎目录」，main = 「新引擎目录」）。
     /// 两个方向都不猜路径之外的东西。</summary>
-    internal static string NinferWinArtifactPath(Settings s, string fileIn)
+    internal static string NinferWinArtifactPath(Settings s, string fileIn, string engine = NinferIni.EngineWin)
     {
         var f = (fileIn ?? "").Trim();
-        var dir = s.NinferDir.Trim();
+        var dir = NinferDirFor(s, engine);
         if (f.Length > 0 && Path.IsPathRooted(f) && File.Exists(f)) return f;
         var leaf = f.Length > 0 ? Path.GetFileName(f) : "";
         if (leaf.Length > 0 && dir.Length > 0 && File.Exists(Path.Combine(dir, leaf))) return Path.Combine(dir, leaf);

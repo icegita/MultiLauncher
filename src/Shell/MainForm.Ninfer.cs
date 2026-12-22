@@ -154,20 +154,34 @@ public partial class MainForm
             return;
         }
         // 从公开口进来的请求走排队那一档：人自己点按钮 = 上面已经当场拒绝（DEC-083 第 6 条"分入口"）
-        var dir = s.NinferDir.Trim();
-        var exe = Path.Combine(dir, NinferExeName(dir));
-        if (!File.Exists(exe)) { FailNinfer("找不到引擎可执行", "ninfer-serve-89.exe 不在：" + exe +
-            "\n\n引擎目录对不对？（设置页 Ninfer 节「引擎目录」）", modal); return; }
+        // 2026-12-19 按段选引擎：这一段的 engine 决定 exe / 工作目录 / 要不要注入环环境变量（计划由纯函数给）
+        var plan = NinferPlanFor(s, sec, argv);
+        var exe = plan.ExePath;
+        var mainLabel = string.Equals(plan.Engine, NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase);
+        if (exe.Length == 0 || !File.Exists(exe))
+        {
+            var dirLabel = mainLabel ? "「新引擎目录」" : "「引擎目录」";
+            FailNinfer("找不到引擎可执行",
+                $"（engine={plan.Engine}）" +
+                (plan.Dir.Length == 0 ? "引擎目录没填" : NinferExeNameFor(plan.Engine, plan.Dir) + " 不在：" + exe) +
+                $"\n\n引擎目录对不对？（设置页 Ninfer 节{dirLabel}）", modal);
+            return;
+        }
         ProcessStartInfo psi = new ProcessStartInfo(exe)
         {
-            WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
+            // 工作目录恒 = 引擎目录：新 exe 的 DLL 只从 exe 所在目录加载（这也是把 exe 与那 6 个 DLL 一起拷进 engine\main 的原因）
+            WorkingDirectory = plan.Dir, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true,
         };
         // **件是位置参数、要排在所有旗标前面**（引擎 usage = `<model.ninfer> [options]`）→ 走 NinferWinArgv 那一个家
-        foreach (var a in NinferWinArgv(sec.File, argv)) psi.ArgumentList.Add(a);
-        foreach (var (k, v) in NinferRingEnv) psi.Environment[k] = v;      // 环需要的那五枚：缺一枚就是静默答错
-        LogN(RedactApiKey("$ " + exe + " " + string.Join(" ", NinferWinArgv(sec.File, argv)), ApiKeyValue()));
-        LogN("$ 注入环境变量：" + string.Join(" ", NinferRingEnv.Select(e => e.Key + "=" + e.Value)));
+        foreach (var a in plan.Argv) psi.ArgumentList.Add(a);
+        // 五个 NINFER_KV_* 只归旧环引擎：新主线引擎没有环（二进制不认），注了无害但日志会误导 → 不注
+        if (plan.InjectRingEnv)
+            foreach (var (k, v) in NinferRingEnv) psi.Environment[k] = v;  // 环需要的那五枚：缺一枚就是静默答错
+        LogN(RedactApiKey("$ " + exe + " " + string.Join(" ", plan.Argv), ApiKeyValue()));
+        LogN(plan.InjectRingEnv
+            ? "$ 注入环境变量：" + string.Join(" ", NinferRingEnv.Select(e => e.Key + "=" + e.Value))
+            : "$ engine=" + plan.Engine + "：不注入 NINFER_KV_* 环环境变量（新引擎没有环）");
         try
         {
             _ninferReadyTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -229,6 +243,23 @@ public partial class MainForm
         }
         catch { /* 目录读不动 */ }
         return "ninfer-serve-89.exe";
+    }
+
+    /// <summary>按**段级 engine** 取引擎可执行的名字（2026-12-19）：
+    /// · win（缺省）= 上面那条原样（目录里有 -89 用它，否则按算力挑）；
+    /// · main = `ninfer-serve.exe`（12-18 自建那支就叫这个名），目录里没有它时按 `ninfer-serve-*.exe` 取第一只
+    ///   （他手动改了名也能起，日志与实际命令行会报用的是哪一只）；都没有 = 交回 `ninfer-serve.exe` 让报错点名。</summary>
+    internal static string NinferExeNameFor(string engine, string dir)
+    {
+        if (!string.Equals((engine ?? "").Trim(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+            return NinferExeName(dir);
+        try
+        {
+            if (File.Exists(Path.Combine(dir, "ninfer-serve.exe"))) return "ninfer-serve.exe";
+            foreach (var f in Directory.GetFiles(dir, "ninfer-serve-*.exe")) return Path.GetFileName(f);
+        }
+        catch { /* 目录读不动 / 不在 */ }
+        return "ninfer-serve.exe";
     }
 
     TaskCompletionSource<bool>? _ninferReadyTcs;

@@ -89,6 +89,17 @@ internal static partial class SelfTest
         }
         catch { /* 拷不进来就空着：要真件的用例本来就会自己跳过 */ }
         MainForm.UseTempNinferHomeForTest(ninferHome);
+        // Seppia（第四模块，2026-12-22）：同一条护栏 —— 家底与备份整窝改道到 data\tmp\selftest-seppia\
+        seppiaHome = MainForm.Scratch("selftest-seppia");
+        try
+        {
+            Directory.CreateDirectory(seppiaHome);
+            var realSeppia = MainForm.DefaultSeppiaIniPath();
+            if (File.Exists(realSeppia))
+                File.Copy(realSeppia, Path.Combine(seppiaHome, MainForm.SeppiaIniFileName), overwrite: true);
+        }
+        catch { /* 拷不进来就空着：构造函数会在副本窝里建默认 seppia.ini */ }
+        MainForm.UseTempSeppiaHomeForTest(seppiaHome);
         // DEC-097③④：跑自检不许读 1.5 GB 的 exe 算 sha、更不许把 WSL 虚拟机拉起来（那是动他机器的全局状态）。
         MainForm.VersionProbeDisabledForTest = true;
         // DEC-111②：自检也不许把测试行写进用户的 logs\。以前这道闸只补在**第一个** MainForm 实例上
@@ -144,6 +155,8 @@ internal static partial class SelfTest
         ninferIniBefore = SnapshotNinferIni();
         ninferBkBefore = SnapshotRunDir(MainForm.RealNinferIniBackupDir());
         ninferExeBkBefore = SnapshotRunDir(MainForm.RealNinferExeBackupDir());   // DEC-116：引擎 exe 单独一格，两格都要拍
+        seppiaIniBefore = SnapshotSeppiaIni();
+        seppiaBkBefore = SnapshotRunDir(MainForm.RealSeppiaIniBackupDir());
         llamaIniBefore = SnapshotLlamaIni();
         llamaBkBefore = SnapshotRunDir(MainForm.RealRouterIniBackupDir());
         realRunBefore = SnapshotRunDir(MainForm.RealRunConfigDir());

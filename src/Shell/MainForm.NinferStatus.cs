@@ -205,10 +205,11 @@ public partial class MainForm
         var sec = ReadNinferSections().FirstOrDefault(x => string.Equals(x.Name, tag, StringComparison.OrdinalIgnoreCase));
         if (sec is null) return null;
         var s = _config.Current;
+        var engine = NinferIni.EngineOf(sec);
         long bytes = 0;
         try
         {
-            var path = NinferWinArtifactPath(s, sec.File);
+            var path = NinferWinArtifactPath(s, sec.File, engine);
             if (path.Length == 0 || !File.Exists(path)) return null;
             bytes = new FileInfo(path).Length;
         }
@@ -221,6 +222,18 @@ public partial class MainForm
             && double.TryParse(hint.Trim(), System.Globalization.NumberStyles.Float,
                                System.Globalization.CultureInfo.InvariantCulture, out var hintGiB) && hintGiB > 0)
             return Math.Round(hintGiB, 1);
+        // 2026-12-19：新主线引擎（engine = main）用**另一本账**（见 NinferMainGpuNeedGiB）：它的 KV 主体在 pinned
+        // 主机内存，显存里只有 kv-resident 那一截，旧环那套"设备池 × 每 token"会算出 80+ GiB 把能跑的件拦死。
+        if (string.Equals(engine, NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+        {
+            var toksMain = NinferIni.Split(sec.Args);
+            long res = long.TryParse(NinferIni.FlagValue(toksMain, "kv-resident"), out var rv) && rv > 0
+                ? rv
+                : (long.TryParse(NinferIni.FlagValue(toksMain, "kv-capacity"), out var cp) ? cp : 0);
+            long ctx = long.TryParse(NinferIni.FlagValue(toksMain, "max-context"), out var mx) ? mx : 0;
+            int conc = int.TryParse(NinferIni.FlagValue(toksMain, "max-concurrency"), out var mc) && mc > 0 ? mc : 1;
+            return NinferMainGpuNeedGiB(bytes, res, ctx, conc);
+        }
         var toks = NinferIni.Split(sec.Args);
         long pool = long.TryParse(NinferIni.FlagValue(toks, "kv-capacity"), out var p) ? p : 55296;
         var dtype = NinferIni.FlagValue(toks, "kv-dtype") is { Length: > 0 } d ? d : "k8v4";

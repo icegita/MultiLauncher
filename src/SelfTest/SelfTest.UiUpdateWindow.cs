@@ -196,9 +196,13 @@ internal static partial class SelfTest
                         var sp2 = uiForm.Card1ActiveSlotsForTest();
                         var cp2 = uiForm.Card2LeadingSlotsForTest();
                         var slotsNinfer = uiForm.Card2SideSlotsForTest();
-                        Check("DEC-107④/108 卡1 端口/思考深度与 Strata 页同宽 + 卡2 前三格（模型名称/上下文/KV 精度）三页同宽、卡高同高",
-                            sp1 == sp2 && cp1 == cp2 && uiForm.CardParamsBoundsInClient().Height == h1c,
-                            $"卡1 {sp1} vs {sp2}；卡2 前三格 {cp1} vs {cp2}；卡高 {h1c} vs {uiForm.CardParamsBoundsInClient().Height}");
+                        uiForm.SwitchModuleForTest("seppia");
+                        var sp3 = uiForm.Card1ActiveSlotsForTest();
+                        var cp3 = uiForm.Card2LeadingSlotsForTest();
+                        Check("DEC-107④/108 卡1 端口/思考深度与 Strata 页同宽 + 卡2 前三格（模型名称/上下文/KV 精度）四页同宽、卡高同高",
+                            sp1 == sp2 && sp1 == sp3 && cp1 == cp2 && cp1 == cp3
+                            && uiForm.CardParamsBoundsInClient().Height == h1c,
+                            $"卡1 {sp1} vs {sp2} vs {sp3}；卡2 前三格 {cp1} vs {cp2} vs {cp3}；卡高 {h1c} vs {uiForm.CardParamsBoundsInClient().Height}");
                         Check("DEC-107④ 打开网页那格在 Ninfer 页留空占位：它挪出画外、但「高级」仍留在下面那一格（与 Strata 页同位）",
                             slotsNinfer.web.X < 0 && slotsNinfer.adv.Y == slotsStrata.adv.Y
                             && slotsStrata.web.X >= 0 && slotsStrata.web.Y < slotsStrata.adv.Y,
@@ -221,7 +225,9 @@ internal static partial class SelfTest
                         && MainForm.SidebarVersionText("strata", winB, () => "w", "", "") == "-"
                         && MainForm.SidebarVersionText("llama", winB, () => "w", "v0.5.0-b11259", "v0.1.43.1") == "v0.5.0-b11259"
                         && MainForm.SidebarVersionText("llama", winB, () => "w", "", "v0.1.43.1") == "-"
-                        && MainForm.SidebarVersionText("ninfer", winB, () => "engine-v0.11.0-kvmem-20261003", "", "v0.1.43.1") == "engine-v0.11.0");
+                        && MainForm.SidebarVersionText("ninfer", winB, () => "engine-v0.11.0-kvmem-20261003", "", "v0.1.43.1") == "engine-v0.11.0"
+                        && MainForm.SidebarVersionText("seppia", winB, () => "w", "", "v0.1.43.1", "seppia v0.8.2") == "seppia v0.8.2"
+                        && MainForm.SidebarVersionText("seppia", winB, () => "w", "", "v0.1.43.1", "") == "-");
                     {
                         var pageBak5 = uiForm.ActiveModuleForTest;
                         uiForm.SwitchModuleForTest("ninfer");

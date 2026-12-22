@@ -49,11 +49,14 @@ public partial class MainForm
     // ---------------- 全局端口冲突校验（DEC-024 A 段；BUG-023 的引信"保存不拦"就是在这里堵上） ----------------
     // 公开 / Strata 内部 / llama 内部（未来含 ninfer）两两相等即拦下保存，并说清撞谁；
     // 空值 = 自动（Strata 按公开+1、llama 按公开+2 并跳开），也按**有效值**参与比对。
-    internal static string? PortConflictAtSave(int pub, string? strataText, string? llamaText)
+    internal static string? PortConflictAtSave(int pub, string? strataText, string? llamaText,
+        string? ninferText = null, string? seppiaText = null)
     {
         strataText = (strataText ?? "").Trim();
         llamaText = (llamaText ?? "").Trim();
-        int? strata = null, llama = null;
+        ninferText = (ninferText ?? "").Trim();
+        seppiaText = (seppiaText ?? "").Trim();
+        int? strata = null, llama = null, ninfer = null, seppia = null;
         if (strataText.Length > 0)
         {
             if (!int.TryParse(strataText, out var v) || v is < 1 or > 65535)
@@ -68,18 +71,46 @@ public partial class MainForm
             if (v == pub) return $"llama 内部端口 {v} 不能等于公开端口 {pub}——公开端口归网关（统一入口），两个引擎各跑各自的内部分。";
             llama = v;
         }
+        if (ninferText.Length > 0)
+        {
+            if (!int.TryParse(ninferText, out var v) || v is < 1 or > 65535)
+                return $"Ninfer 内部端口「{ninferText}」不是 1-65535 的整数。";
+            if (v == pub) return $"Ninfer 内部端口 {v} 不能等于公开端口 {pub}——公开端口归网关（统一入口），两个引擎各跑各自的内部分。";
+            ninfer = v;
+        }
+        if (seppiaText.Length > 0)
+        {
+            if (!int.TryParse(seppiaText, out var v) || v is < 1 or > 65535)
+                return $"Seppia 内部端口「{seppiaText}」不是 1-65535 的整数。";
+            if (v == pub) return $"Seppia 内部端口 {v} 不能等于公开端口 {pub}——公开端口归网关（统一入口），两个引擎各跑各自的内部分。";
+            seppia = v;
+        }
         var strataEff = strata ?? pub + 1;          // 与 NormalizeInternalPort 同口径（留空 = 公开端口 + 1）
         if (llama is { } lv && lv == strataEff)
             return strata is { }
                 ? $"llama 内部端口 {lv} 与 Strata 内部端口 {lv} 相同——两个引擎可能同时在跑，内部端口必须错开。"
                 : $"llama 内部端口 {lv} 与 Strata 内部的自动值（公开端口 {pub} + 1 = {strataEff}）相同——两个引擎可能同时在跑，请错开（或把 Strata 内部端口也手填成别的值）。";
+        // 2026-12-22：Ninfer / Seppia 两个内部口也纳入同一套校验（留空同样按「公开端口 + 1」参与比对）
+        var ninferEff = ninfer ?? pub + 1;
+        if (ninfer is { } nv && nv == strataEff)
+            return $"Ninfer 内部端口 {nv} 与 Strata 内部端口 {strataEff} 相同——两个引擎可能同时在跑，内部端口必须错开。";
+        if (ninfer is { } nv2 && llama is { } lv2 && nv2 == lv2)
+            return $"Ninfer 内部端口 {nv2} 与 llama 内部端口 {lv2} 相同——两个引擎可能同时在跑，内部端口必须错开。";
+        var seppiaEff = seppia ?? pub + 1;
+        if (seppia is { } sv && sv == strataEff)
+            return $"Seppia 内部端口 {sv} 与 Strata 内部端口 {strataEff} 相同——两个引擎可能同时在跑，内部端口必须错开。";
+        if (seppia is { } sv2 && llama is { } lv3 && sv2 == lv3)
+            return $"Seppia 内部端口 {sv2} 与 llama 内部端口 {lv3} 相同——两个引擎可能同时在跑，内部端口必须错开。";
+        if (seppia is { } sv3 && ninfer is { } nv3 && sv3 == nv3)
+            return $"Seppia 内部端口 {sv3} 与 Ninfer 内部端口 {nv3} 相同——两个引擎可能同时在跑，内部端口必须错开。";
         return null;
     }
 
     // 设置窗保存前的调用口：公开端口与 llama 端口都是主界面**即时字段**（llama 的 2026-10-02 起），
-    // 取界面上的实时值；Strata 内部端口仍是设置窗字段（取保存副本里的值）
+    // 取界面上的实时值；Strata / Ninfer / Seppia 内部端口仍是设置窗字段（取保存副本里的值）
     internal string? PortConflictAtSettingsSave(Settings s)
-        => PortConflictAtSave(PublicPortValue(), s.InternalPort, _txtPortLlama.Text.Trim());
+        => PortConflictAtSave(PublicPortValue(), s.InternalPort, _txtPortLlama.Text.Trim(),
+            s.NinferInternalPort, s.SeppiaInternalPort);
 
     // 公开端口是主界面的即时字段（没有"保存"动作）：与内部端口相同只提示、不拦；
     // 硬校验在设置窗保存那一关（PortConflictAtSettingsSave）。同一句话只说一次。
@@ -92,6 +123,10 @@ public partial class MainForm
             warn = $"公开端口 {pub} 与 Strata 的内部端口相同——网关和引擎不能共用端口，请到设置页把它改开后保存";
         else if (int.TryParse(_config.Current.LlamaInternalPort.Trim(), out var li) && li == pub)
             warn = $"公开端口 {pub} 与 llama 的内部端口相同——网关和引擎不能共用端口，请到设置页把它改开后保存";
+        else if (int.TryParse(_config.Current.NinferInternalPort.Trim(), out var ni) && ni == pub)
+            warn = $"公开端口 {pub} 与 Ninfer 的内部端口相同——网关和引擎不能共用端口，请到设置页把它改开后保存";
+        else if (int.TryParse(_config.Current.SeppiaInternalPort.Trim(), out var spi) && spi == pub)
+            warn = $"公开端口 {pub} 与 Seppia 的内部端口相同——网关和引擎不能共用端口，请到设置页把它改开后保存";
         if (warn == _portClashMemo) return;
         _portClashMemo = warn;
         if (warn.Length > 0) Log("⚠ " + warn);

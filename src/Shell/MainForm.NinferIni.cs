@@ -144,6 +144,10 @@ public partial class MainForm
         "max-shared-prefixes" => false,      // DEC-107：整格去掉（旗标仍从段里透传，护栏仍在）
         "max-concurrency" or "max-pending-requests" or "pending-timeout-ms" or "device-state-slots"
             or "vision" or "preserve-thinking" or "no-thinking" => false,   // 这些旗标只有 WSL 那一代有格子；2026-12-16 已随后端移除
+        // 2026-12-19 按模型段选引擎：新主线引擎那三枚布尔（段里写 `= true`）**界面上没有格子**。
+        // 它们进了 BoolFlags（不然 `xxx = true` 会被折成裸值），但这里必须同时声明"没格子" ——
+        // 有格子就归壳管：Build 会从命令行摘掉它、再按界面值（空 = 关）加回去 = 这三枚永远发不出去。
+        "gdn-state-fp16" or "prefill-cublas" or "wddm-evictable-budget" => false,
         _ => true,
     };
 
@@ -156,6 +160,7 @@ public partial class MainForm
     internal static string NinferUiValue(string flag, Settings s, string backend) => flag switch
     {
         "max-context" => s.NinferCtx.Trim(),
+        "max-concurrency" => (s.NinferConcurrency ?? "").Trim(),      // 2026-12-19：只有 main 段这一枚算"有格子"
         "kv-dtype" => s.NinferKvDtype.Trim(),
         "kv-capacity" => s.NinferPool.Trim(),
         "host-kv-mib" => s.NinferHostKib.Trim(),
@@ -174,9 +179,17 @@ public partial class MainForm
     };
 
     /// <summary>界面上这些格子 ↔ argv 旗标（唯一一张映射表；「保存」与「起服务」都从它出发，
-    /// 别在两处各写一套 switch —— 表外那一格照样会被静默改掉，就是当年 BUG-032 的形状）。</summary>
-    internal static IEnumerable<string> UiFlagsFor(string backend)
-        => NinferIni.ValueFlags.Concat(NinferIni.BoolFlags).Where(f => FlagShown(f, backend));
+    /// 别在两处各写一套 switch —— 表外那一格照样会被静默改掉，就是当年 BUG-032 的形状）。
+    /// 2026-12-19 按模型段选引擎：`max-concurrency` 只在 **engine = main** 时算"有格子"（界面上那一枚输入框只在
+    /// main 段出面）。放进这张表 = 归壳管（起服务时从段里摘掉、按界面值重加），**旧环段一个字都不能加** ——
+    /// 那枚旗标以前是"原样透传"，摘了就等于把"环硬拒 mc>1"那条护栏自己拆掉。</summary>
+    internal static IEnumerable<string> UiFlagsFor(string backend, string engine = NinferIni.EngineWin)
+    {
+        foreach (var f in NinferIni.ValueFlags.Concat(NinferIni.BoolFlags).Where(f => FlagShown(f, backend)))
+            yield return f;
+        if (string.Equals((engine ?? "").Trim(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+            yield return "max-concurrency";
+    }
 
     // —— 同一格位两代各一只控件的那三档（WSL 文本框 / WIN 下拉）：**读界面只有一个家**，
     //    别在 CollectSettings 与 NinferUiValue 两处各写一遍 ternary（口径同 ModelLoadedBadgeFor）——
@@ -186,10 +199,10 @@ public partial class MainForm
 
     /// <summary>界面值 → 一份编辑清单（只装与"当前生效值"真不一样的；留空 = 摘掉那枚旗标）。
     /// 排队超时在这里换算：界面按秒填、argv 要毫秒。</summary>
-    internal static List<NinferIni.Edit> NinferEditsFromUi(Settings s, string backend)
+    internal static List<NinferIni.Edit> NinferEditsFromUi(Settings s, string backend, string engine = NinferIni.EngineWin)
     {
         var list = new List<NinferIni.Edit>();
-        foreach (var f in UiFlagsFor(backend))
+        foreach (var f in UiFlagsFor(backend, engine))
         {
             var isBool = Array.IndexOf(NinferIni.BoolFlags, f) >= 0;
             var v = NinferUiValue(f, s, backend);
@@ -202,10 +215,11 @@ public partial class MainForm
     /// <summary>与生效基线比一遍，只留真变了的（「继承不摊平」在这一族的对应物 = 「模板没写的旗标不硬摊上界面值」：
     /// 界面上那一格与 args 里那枚一样就一个字符不动）。比的是**界面口径**的值（排队超时按秒），
     /// 写出去的值才是 argv 口径（毫秒）—— 换算只在一处发生。</summary>
-    internal static List<NinferIni.Edit> NinferSectionEdits(Settings s, string backend, Dictionary<string, string> effective)
+    internal static List<NinferIni.Edit> NinferSectionEdits(Settings s, string backend, Dictionary<string, string> effective,
+                                                            string engine = NinferIni.EngineWin)
     {
         var list = new List<NinferIni.Edit>();
-        foreach (var e in NinferEditsFromUi(s, backend))
+        foreach (var e in NinferEditsFromUi(s, backend, engine))
         {
             var now = effective.TryGetValue(e.Flag, out var v) ? v : "";      // 基线存的已是界面口径（秒 / "1" / 值）
             var ui = NinferUiValue(e.Flag, s, backend);
@@ -223,10 +237,11 @@ public partial class MainForm
 
     /// <summary>关窗确认框用的明细：界面上与生效值真不一样的那些旗标，逐条说成人话（口径同 llama 那一路）。
     /// 要人决策的地方不能只给旗标名（DEC-082 第 6 条）。</summary>
-    internal static List<string> NinferPendingChanges(Settings s, string backend, Dictionary<string, string> effective)
+    internal static List<string> NinferPendingChanges(Settings s, string backend, Dictionary<string, string> effective,
+                                                       string engine = NinferIni.EngineWin)
     {
         var list = new List<string>();
-        foreach (var e in NinferSectionEdits(s, backend, effective))
+        foreach (var e in NinferSectionEdits(s, backend, effective, engine))
         {
             var isBool = Array.IndexOf(NinferIni.BoolFlags, e.Flag) >= 0;
             var now = effective.TryGetValue(e.Flag, out var v) ? v : "";      // 基线 = 界面口径（秒）
@@ -271,7 +286,7 @@ public partial class MainForm
             LogN("还没选中 Ninfer 模型，这些参数没处写（只存了软件自己的设置）。");
             return SegWrite.Failed;
         }
-        var edits = NinferSectionEdits(s, ActiveBackend, _ninferEffective);
+        var edits = NinferSectionEdits(s, ActiveBackend, _ninferEffective, _ninferEngine);
         if (edits.Count == 0) return SegWrite.Nothing;
         if (WriteNinferSectionEdits(tag, edits, out var err, out detail) < 0)
         {
@@ -427,6 +442,7 @@ public partial class MainForm
             put(eff.TryGetValue(flag, out var e) ? e : "");
         }
         SetV("max-context", v => s.NinferCtx = v);
+        SetV("max-concurrency", v => s.NinferConcurrency = v);   // 2026-12-19：只有 main 段有这一格（回填算式与其它格同一条）
         SetV("kv-dtype", v => s.NinferKvDtype = v);
         SetV("kv-capacity", v => s.NinferPool = v);
         SetV("host-kv-mib", v => s.NinferHostKib = v);

@@ -26,6 +26,9 @@ public partial class MainForm
     bool _ninferUpdating;
     bool _ninferHasUpdate, _ninferSkippedShown;
     string _ninferRemoteTag = "", _ninferRemoteNotes = "", _ninferRemoteUrl = "", _ninferRemoteAssetName = "", _ninferRemotePublished = "";
+    // 2026-12-19 按段选引擎：这一份报价归哪套引擎（win / main）。两条链共用同一批字段，
+    // 但换段之后另一套引擎的旧报价不许再亮 —— 判据就是这一格（见 NinferUpdateOfferForSettings）。
+    string _ninferRemoteEngine = "";
     string _ninferRemoteSha256 = "";
     long _ninferRemoteAssetSize;
     string _ninferMemo = "";
@@ -37,6 +40,11 @@ public partial class MainForm
     string _ninferLocalSha = "";
     string? _ninferWinShaNow;           // 本地 exe 的 sha256（null = 本会话还没算过，见 EnsureNinferWinSha）
     bool _ninferWinShaComputing;        // 那一趟只发起一次（刷视图会反复问「版本」，别每次都读一遍 1.5 GB）
+    // 2026-12-19 新主线引擎同一条纪律：记下的是"哪一支 exe 的 sha"（路径一变就不认），
+    // 于是换了「新引擎目录」之后不会拿旧 exe 的 sha 去对记账的 tag。
+    string? _ninferMainShaNow;
+    string _ninferMainShaPath = "";
+    bool _ninferMainShaComputing;
     // 本会话从备份恢复过引擎时记下**那一份备份的文件名**（= 换掉它的那一次时间戳）。
     // 它只用来把「版本」那一行的文案从「未知构建（冷冰冰的 sha）」换成「已回退到 <文件名>」——
     // 回退这一刀**不写版本缓存**（DEC-097④：没有出处就不钉 ini），所以这个值不落盘、只活一个会话。
@@ -60,5 +68,8 @@ public partial class MainForm
         NinferArrowLit(ActiveBackend, NinferUpdateOfferForSettings().Show, false);
 
     internal static bool NinferArrowLit(string activeBackend, bool winOffer, bool wslPending) => winOffer;
+
+    /// <summary>自检用：把「这份报价归哪套引擎」直接钉一手（验"换段后另一套引擎的旧报价不许亮"那条闸）。</summary>
+    internal void SetNinferOfferEngineForTest(string engine) => _ninferRemoteEngine = engine ?? "";
 
 }

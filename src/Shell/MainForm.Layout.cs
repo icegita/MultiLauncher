@@ -166,7 +166,8 @@ public partial class MainForm
         //（11 字符 IP + 五位端口；四位口那个样本还要更宽松，见 ApiFontCandidatesForTest 的候选表）
         int apiNeed = TextRenderer.MeasureText("http://192.168.1.9:18082/v1", _txtApi.Inner.Font,
             new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Width;
-        return $"host={Fit(_txtHost, "255.255.255.255")} port={Fit(_txtPort, "18082")} ctx={Fit(_txtContext, "262144")}" +
+        // 2026-12-19：ctx 的样本换成这格的实际上限 1048576（含右端 ▾ 那截）—— 他点名「完整显示数字及下拉箭头」。
+        return $"host={Fit(_txtHost, "255.255.255.255")} port={Fit(_txtPort, "18082")} ctx={Fit(_txtContext, "1048576")}" +
                $" model={Fit(_txtModelName, "Qwen3.6-35B-A3B-MTP-APEX-I-Balanced")}" +
                $" extra={Fit(_txtExtra, "--flash-attn on --threads 16")}" +
                $" api={_txtApi.Inner.Width}/{apiNeed}" +

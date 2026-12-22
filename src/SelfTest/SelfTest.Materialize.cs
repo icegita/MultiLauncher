@@ -20,6 +20,9 @@ internal static partial class SelfTest
             W("模型自带视觉: " + baseHasVision);
             // DEC-036：配置 env 里的 arena pin 是 0.1.35 的本机 WDDM 修复，留着对照"留空 = 沿用"
             var baseEnvPin = (JsonNode.Parse(File.ReadAllText(target.ConfigPath)) as JsonObject)?["env"]?["STRATA_ARENA_PIN_GIB"]?.GetValue<string>() ?? "";
+            // 2026-12-22：模板可能自带别的 env 键（本机 qwen4 模板有 STRATA_SPEC_COST）——「留空不产生 env 节点」
+            // 这条判据改为认「壳没往里添 pin」；模板本来没有 env 时才要求整节点不出现（不再被他的配置决定红绿）。
+            bool baseHasEnv = (JsonNode.Parse(File.ReadAllText(target.ConfigPath)) as JsonObject)?["env"] is JsonObject;
             W("模型配置 env pin: '" + baseEnvPin + "'");
             // 用例的基准 = 界面首次运行时的样子：先按模型自己的配置播种可调项
             var seeded = new Settings { Root = root, Model = target.Tag };
@@ -210,7 +213,9 @@ internal static partial class SelfTest
                     !baseArgs.Contains("--mmap-experts") || a3.Contains("--mmap-experts"));
                 Check("留空：arena pin 沿用配置里的值（不删）",
                     (n3?["env"]?["STRATA_ARENA_PIN_GIB"]?.GetValue<string>() ?? "") == baseEnvPin, "配置 pin='" + baseEnvPin + "'");
-                Check("留空且配置无 pin：不产生 env 节点", baseEnvPin.Length > 0 || n3?["env"] is null);
+                Check("留空且配置无 pin：env 里没有壳添的 STRATA_ARENA_PIN_GIB（模板本来无 env 时也不产生 env 节点）",
+                    baseEnvPin.Length > 0
+                    || (n3?["env"]?["STRATA_ARENA_PIN_GIB"] is null && (baseHasEnv || n3?["env"] is null)));
                 Check("head late 关：env 里没有 STRATA_HEAD_LATE", n3?["env"]?["STRATA_HEAD_LATE"] is null);
                 Check("单卡：gpu = 0 且无 layer_split", n3?["gpu"]?.GetValue<int>() == 0 && n3?["layer_split"] is null);
             }

@@ -68,6 +68,11 @@ public partial class MainForm
     /// 返回七个空串 = 列表里没有匹配架构的资产 / 读不动。</summary>
     internal static (string Tag, string Notes, string Url, string Published, string Asset, string Sha, long Size)
         ParseNinferRelease(string json, string wantAsset)
+        => ParseNinferRelease(json, name => string.Equals(name, wantAsset, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>同上，但"要哪只资产"由谓词给（2026-12-19 新主线引擎：包里那只 zip 的名字不该写死）。</summary>
+    internal static (string Tag, string Notes, string Url, string Published, string Asset, string Sha, long Size)
+        ParseNinferRelease(string json, Func<string, bool> wantAsset)
     {
         try
         {
@@ -85,7 +90,7 @@ public partial class MainForm
                 {
                     if (a is not JsonObject o) continue;
                     var name = Str(o["name"]);
-                    if (!string.Equals(name, wantAsset, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!wantAsset(name)) continue;
                     var url = Str(o["browser_download_url"]);
                     if (url.Length == 0) continue;
                     var digest = Str(o["digest"]);
@@ -124,12 +129,139 @@ public partial class MainForm
         return "";
     }
 
+    // ---------------- 按段选引擎：版本行（2026-12-19） ----------------
+
+    /// <summary>当前选中的那一段归哪套引擎（读家底；段不在 / 没选 = 缺省 win）。
+    /// 版本行、更新链、参数下拉都从它分派 —— 判据只有一个家，别在三个地方各读一遍段。</summary>
+    internal string NinferEngineOfCurrentSelection() =>
+        NinferIni.EngineForTag(ReadNinferSections(), _config.Current.NinferModel);
+
+    /// <summary>自检/出图期的版本串替身（null = 真去跑 `exe --version`）。只在"版本行跟着段切"那一族用例里喂假串，
+    /// 绝不 spawn（本机策略会弹框，见 conventions 的启动方式那一条）。</summary>
+    internal static Func<string, string>? NinferExeVersionLineForTest;
+
+    static readonly Dictionary<string, string> _ninferExeVersionCache = new(StringComparer.OrdinalIgnoreCase);
+    static readonly object _ninferExeVersionCacheGate = new();
+
+    /// <summary>新主线引擎自己报的那一行（`--version` 的第一条非空输出，实测 `ninfer-serve untagged+unknown (nvcc 13.4.92, 89)`）。
+    /// 缓存按 (路径 + 修改时间 + 大小)：刷状态栏会反复问「版本」，每次都真拉一次 450 MB 的 exe 会把界面堵住；
+    /// **空结果也缓存**（起不来 / 被占住的那一份不该每一拍都重试一次 spawn）。</summary>
+    internal static string NinferExeVersionLineCached(string exePath)
+    {
+        if (NinferExeVersionLineForTest is { } fake) return fake(exePath);
+        if (VersionProbeDisabledForTest) return "";
+        if (exePath.Length == 0 || !File.Exists(exePath)) return "";
+        string key;
+        try
+        {
+            var fi = new FileInfo(exePath);
+            key = exePath + "|" + fi.LastWriteTimeUtc.Ticks + "|" + fi.Length;
+        }
+        catch { return ""; }
+        lock (_ninferExeVersionCacheGate)
+        {
+            if (_ninferExeVersionCache.TryGetValue(key, out var hit)) return hit;
+        }
+        var line = ProbeExeVersionLine(exePath);
+        lock (_ninferExeVersionCacheGate)
+        {
+            if (_ninferExeVersionCache.Count > 32) _ninferExeVersionCache.Clear();
+            _ninferExeVersionCache[key] = line;
+        }
+        return line;
+    }
+
+    /// <summary>跑一次 `exe --version` 取第一条非空行（非零退出 / 超时 / 读不到都返回空串，不猜）。</summary>
+    static string ProbeExeVersionLine(string exePath)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(exePath)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            psi.ArgumentList.Add("--version");
+            using var p = Process.Start(psi);
+            if (p is null) return "";
+            var outT = p.StandardOutput.ReadToEndAsync();        // DEC-061：先挂异步读再限时等
+            p.ErrorDataReceived += (_, _) => { };                 // stderr 只抽干、不进日志与界面
+            p.BeginErrorReadLine();
+            if (!p.WaitForExit(5000))
+            {
+                try { p.Kill(true); } catch { /* 已经退了 */ }
+                return "";
+            }
+            var text = outT.GetAwaiter().GetResult();
+            if (p.ExitCode != 0) return "";
+            foreach (var raw in text.Split('\n'))
+            {
+                var line = raw.Trim();
+                if (line.Length > 0) return line;
+            }
+        }
+        catch { /* 判不了就当读不到（口径同 DEC-067） */ }
+        return "";
+    }
+
+    /// <summary>新主线引擎 `--version` 那行 → 「版本」格里的写法（与另两套引擎同一族，纯函数）。
+    /// 引擎原话是 `ninfer-serve untagged+unknown (nvcc 13.4.92, 89)`：拿原文直接上界面的话，
+    /// 宽的那一行（设置页 / 更新窗）是一整句英文、窄的那一行（左栏 ~S(96)）被裁成 `ninfer-serve` ——
+    /// 与旧环的 `engine-v0.11.0` 完全不像（他 2026-12-19 实跑点名）。这里只做**换写法**、不改信息：
+    ///   · 自报 `untagged+unknown` = 没有版本号 → 「未知构建」（旧环未标版本用的就是这个词）；
+    ///   · 括号里那截（编译器 / 架构）当出处留在全角括号里 —— 与旧环 `未知构建（sha 前 16）` 同一形状；
+    ///   · 将来引擎报了真版本号（如 `v1.2.3 (nvcc …)`），就写 `v1.2.3（nvcc …）`；
+    ///   · 形状认不出（不以 exe 名开头）就原样交回，不猜。</summary>
+    internal static string NinferMainVersionText(string? rawLine)
+    {
+        var v = (rawLine ?? "").Trim();
+        if (v.Length == 0) return "";
+        const string exe = "ninfer-serve";
+        if (!v.StartsWith(exe, StringComparison.OrdinalIgnoreCase)) return v;
+        var rest = v[exe.Length..].Trim();
+        if (rest.StartsWith("-", StringComparison.Ordinal)) return v;      // 别的 exe 名（ninfer-serve-89 …）原样交回
+        var tail = "";
+        var open = rest.IndexOf('(');
+        if (open >= 0)
+        {
+            tail = rest[open..].Trim().Trim('(', ')', ' ').Trim();
+            rest = rest[..open].Trim();
+        }
+        var head = string.Equals(rest, "untagged+unknown", StringComparison.OrdinalIgnoreCase) ? "未知构建" : rest;
+        if (head.Length == 0) head = "未知构建";
+        return tail.Length > 0 ? head + "（" + tail + "）" : head;
+    }
+
     /// <summary>「版本」那一行显示什么（WIN 侧）。DEC-097④ 把"点过一次检查才有值"改掉了，次序 =
     /// 本会话刚反查到的 &gt; 缓存（本地 sha 与缓存里那对 sha 逐字节相同）&gt; 「未知构建（sha 前 16）」&gt; 读取中。
     /// **缓存不是无条件照抄**：exe 被人在本机换过（旧壳、手动覆盖）时 sha 对不上，宁可报"未知构建"
     /// 也不报一个过时的号 —— 用户口径「在成功更新前读取固定值」，前提是那支 exe 还是当初查出这个值的那一支。</summary>
-    internal string NinferVersionForSettings()
+    internal string NinferVersionForSettings() => NinferVersionForSettings(NinferEngineOfCurrentSelection());
+
+    /// <summary>按段级 engine 取版本行（2026-12-19）：win = 上面那套 sha/缓存判据（一字未改）：
+    /// main = 问新引擎自己 `--version` 报的那一行（新引擎不接 GitHub 更新链，没有 tag 可反查），
+    /// 再按 <see cref="NinferMainVersionText"/> 收成与另两套引擎同一族的写法。</summary>
+    internal string NinferVersionForSettings(string engine)
     {
+        var s0 = _config.Current;
+        if (string.Equals((engine ?? "").Trim(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+        {
+            var dirMain = s0.NinferDirMain.Trim();
+            var exeMain = NinferExePathFor(s0, NinferIni.EngineMain);
+            if (exeMain.Length == 0 || !File.Exists(exeMain)) return "引擎不在：" + dirMain;
+            // 记账的那一版优先（升级链写下的 tag + 那支 exe 的 sha）：对上就报 tag，与另两套引擎同一形状；
+            // 对不上（不是这条链装的 / 被人在本机换过）才退到引擎自报的构建串。
+            EnsureNinferMainSha();
+            var recSha = string.Equals(_ninferMainShaPath, exeMain, StringComparison.OrdinalIgnoreCase) ? (_ninferMainShaNow ?? "") : "";
+            if (recSha.Length > 0 && s0.NinferMainInstalledTag.Length > 0
+                && string.Equals(recSha, s0.NinferMainInstalledSha, StringComparison.OrdinalIgnoreCase))
+                return s0.NinferMainInstalledTag;
+            var line = NinferExeVersionLineCached(exeMain);
+            if (line.Length > 0) return NinferMainVersionText(line);
+            return VersionProbeDisabledForTest ? "未读（自检/出图期间不跑引擎 --version）" : "读不到版本（--version 没答）";
+        }
         EnsureNinferWinSha();
         if (_ninferLocalTag.Length > 0) return _ninferLocalTag;
         var s = _config.Current;
@@ -203,6 +335,10 @@ public partial class MainForm
         if (i > 0) return v[..i];
         foreach (var lead in new[] { "未知构建", "已回退", "读取中", "未读", "读不到", "引擎不在", "未启用", "未查过" })
             if (v.StartsWith(lead, StringComparison.Ordinal)) return lead == "读取中" ? "读取中…" : lead;
+        // 2026-12-19：新主线引擎那行走的是「版本（出处）」形状（见 NinferMainVersionText）——
+        // 未标版本那一档由上面「未知构建」先命中；将来引擎报了真版本号（`v1.2.3（nvcc …）`）就取括号前那一段。
+        var paren = v.IndexOf('（');
+        if (paren > 0) return v[..paren].Trim();
         return v;
     }
 
@@ -239,7 +375,36 @@ public partial class MainForm
     {
         _ninferLocalTag = ""; _ninferLocalSha = "";
         _ninferWinShaNow = null;
+        _ninferMainShaNow = null; _ninferMainShaPath = "";
         PokeUpdateUi();
+    }
+
+    /// <summary>新主线引擎 exe 的 sha256：会话内只算一次（那是一支约 450 MB 的文件，只为把「版本」那行
+    /// 从「未知构建」换成记账的 tag）。判据与 <see cref="EnsureNinferWinSha"/> 同一套：
+    /// 测试态不读盘；算完刷一遍更新窗与设置页。**按路径记账** —— 换了「新引擎目录」就重算。</summary>
+    void EnsureNinferMainSha()
+    {
+        if (VersionProbeDisabledForTest || _ninferMainShaComputing) return;
+        var exe = NinferExePathFor(_config.Current, NinferIni.EngineMain);
+        if (exe.Length == 0 || !File.Exists(exe)) return;
+        if (_ninferMainShaNow is not null && string.Equals(_ninferMainShaPath, exe, StringComparison.OrdinalIgnoreCase)) return;
+        _ninferMainShaComputing = true;
+        _ = Task.Run(() =>
+        {
+            var sha = SafeNinferSha(exe);
+            if (IsDisposed) return;
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    _ninferMainShaNow = sha;
+                    _ninferMainShaPath = exe;
+                    _ninferMainShaComputing = false;
+                    PokeUpdateUi();                                   // 设置页那行与更新窗都跟着重读一次
+                }));
+            }
+            catch { /* 窗口已销毁 */ }
+        });
     }
 
     /// <summary>自检/出图台里**不自动做那两趟有副作用的读取**（DEC-097③④）：
@@ -265,9 +430,15 @@ public partial class MainForm
     // 出图/自检用：本地 sha 与版本缓存这一对可以直接喂（VersionProbeDisabledForTest 已挡住自动那两趟，
     // 所以这里给的是"算完了的样子"）；RememberNinferWinVersion 也开一个口，让自检能验"查过之后固定"那一步
     internal void SetNinferWinShaForTest(string? sha) { _ninferWinShaNow = sha; }
-    internal string NinferVersionTextForTest => NinferVersionForSettings();
+    /// <summary>自检那一族（DEC-097④ / DEC-198）断的是 **win 那条链**：这里显式钉 win，
+    /// 免得"他当前选中的是哪一段"决定这批用例的红绿（BUG-052 同族；main 那一侧另有
+    /// <see cref="NinferVersionTextForTestOf"/>）。</summary>
+    internal string NinferVersionTextForTest => NinferVersionForSettings(NinferIni.EngineWin);
+    internal string NinferVersionTextForTestOf(string engine) => NinferVersionForSettings(engine);
     internal string NinferDirForTest => _config.Current.NinferDir;
     internal void SetNinferDirForTest(string dir) => _config.Current.NinferDir = dir;
+    internal string NinferDirMainForTest => _config.Current.NinferDirMain;
+    internal void SetNinferDirMainForTest(string dir) => _config.Current.NinferDirMain = dir;
     internal (string Version, string Sha) NinferWinVersionCacheForTest
         => (_config.Current.NinferWinVersion, _config.Current.NinferWinVersionSha);
     internal void SetNinferWinVersionCacheForTest(string tag, string sha)

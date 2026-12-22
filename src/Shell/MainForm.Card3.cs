@@ -126,7 +126,13 @@ public partial class MainForm
             t.TextChanged += (_, _) => RefreshSaveButton();
             _dirtyWired.Add(t);
         }
-        foreach (var s in new[] { _cboKv, _cboKvLlama, _cboVision, _cboReasoning, _cboReasoningEffort, _cboSpecType, _cboMmproj })
+        // 2026-12-19：上下文快速选档那只下拉也归这一组 —— 它的"选中"会改写 `_txtContext`（那格自己也有脏判定），
+        // 但控件树穷举那条判据（DEC-138 缺口3）认的是"每一枚下拉都挂了事件"，所以这里一并登记。
+        _cboCtxPreset.SelectedIndexChanged += (_, _) => RefreshSaveButton();
+        _dirtyWired.Add(_cboCtxPreset);
+        _txtContext.TextChanged += (_, _) => SyncCtxPresetFromText();   // 手填 / 换模型 / 切页都让档位跟上
+        foreach (var s in new[] { _cboKv, _cboKvLlama, _cboVision, _cboReasoning, _cboReasoningEffort, _cboSpecType, _cboMmproj,
+                                  _cboSeppiaReasoning, _cboKvSeppia })
         {
             s.SelectedIndexChanged += (_, _) => RefreshSaveButton();
             _dirtyWired.Add(s);
@@ -149,7 +155,7 @@ public partial class MainForm
             _qwen4MtpSpecTouched = true;
             RefreshSaveButton();
         };
-        foreach (var s in new[] { _swKvRes, _swHeadLate, _swQwen4Loop, _swFlashAttn })
+        foreach (var s in new[] { _swKvRes, _swHeadLate, _swQwen4Loop, _swFlashAttn, _swSeppiaVision })
         {
             s.CheckedChanged += (_, _) => RefreshSaveButton();
             _dirtyWired.Add(s);
@@ -160,7 +166,9 @@ public partial class MainForm
         foreach (var t in new[]
         {
             _txtPortNinfer, _txtNinferMaxTokens, _txtNinferTemperature, _txtNinferTopP, _txtNinferTopK, _txtNinferPresence,
-            _txtNinferSpec, _txtNinferDraft,
+            _txtNinferSpec, _txtNinferDraft, _txtNinferConcurrency,
+            _txtPortSeppia, _txtSeppiaTemperature, _txtSeppiaTopP, _txtSeppiaTopK, _txtSeppiaMinP,
+            _txtSeppiaPresence, _txtSeppiaRepeatPenalty, _txtSeppiaMaxBatch,
         })
         {
             t.TextChanged += (_, _) => RefreshSaveButton();
@@ -182,6 +190,12 @@ public partial class MainForm
         // 端口那一格：与另两页同款手感（API 地址 / 状态卡即时跟），并且**失焦 = DEC-091 第一条收口**
         _txtPortNinfer.TextChanged += (_, _) => { UpdateApiLabel(); RefreshRunInfo(); WarnPortClash(); };
         _txtPortNinfer.Leave += (_, _) => SettleNinferPort("改完端口");
+        // Seppia 端口格：改值即写回当前配置（随下次落盘持久化），状态卡 / API 地址即时刷新
+        _txtPortSeppia.TextChanged += (_, _) =>
+        {
+            _config.Current.SeppiaPort = _txtPortSeppia.Text.Trim();
+            UpdateApiLabel(); RefreshRunInfo(); WarnPortClash();
+        };
         // 卡1 左侧那枚后端方块：点一下 = 请求轮换（服务在跑先弹确认，取消就一个字都不动 —— DEC-087 四联动）
         // 它垫哪层色**不在这里设**：DEC-182 起它住在行容器 `_card1Row` 里，底色由 `Card1Row()` 按父层现值给
         //（原来这行写死卡片色，搬层之后就把圆角外垫出一圈方角 —— 自检那条「卡1 每一格垫的色 = 父层现值」抓的就是它）。

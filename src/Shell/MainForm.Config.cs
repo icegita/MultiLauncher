@@ -94,6 +94,10 @@ public partial class MainForm
     string NinferReasoningValue() => _cboNinferReasoning.Selected?.Tag as string ?? "";
     void SetNinferReasoning(string v) => SelectWithFallback(_cboNinferReasoning, v);
 
+    // 思考深度（Seppia，2026-12-22）：--default-effort；空白 = 不写这枚旗标。
+    string SeppiaReasoningValue() => _cboSeppiaReasoning.Selected?.Tag as string ?? "";
+    void SetSeppiaReasoning(string v) => SelectWithFallback(_cboSeppiaReasoning, v);
+
     // 按 tag 选中；老 ini 里若存过表外的值（以前是文本框，可能手打过别的），把它补成一项再选中——
     // 别静默丢/改用户存过的值（读不认就退回空白是"静默改"，不许）
     static void SelectWithFallback(DarkSelect sel, string v)
@@ -181,11 +185,23 @@ public partial class MainForm
         s.NinferSpec = _txtNinferSpec.Text.Trim();      // DEC-107：这两格是输入框了
         s.NinferDraft = NinferDraftValue();
         s.NinferMaxTokens = _txtNinferMaxTokens.Text.Trim();
+        s.NinferConcurrency = _txtNinferConcurrency.Text.Trim();   // 2026-12-19：只有 main 段那一格出面；旧段这一格不出面，值照旧收（不参与编辑清单）
         s.NinferTemperature = _txtNinferTemperature.Text.Trim();
         s.NinferTopP = _txtNinferTopP.Text.Trim();
         s.NinferTopK = _txtNinferTopK.Text.Trim();
         s.NinferPresence = _txtNinferPresence.Text.Trim();
         s.NinferLmHead = _swNinferLmHead.Checked;
+        // —— Seppia 侧（第四模块，2026-12-22：独立控件永远收；ctx/附加参数在卡2 由 ActiveView 收）——
+        s.SeppiaPort = _txtPortSeppia.Text.Trim();
+        s.SeppiaEffort = SeppiaReasoningValue();
+        s.SeppiaVision = _swSeppiaVision.Checked;
+        s.SeppiaTemperature = _txtSeppiaTemperature.Text.Trim();
+        s.SeppiaTopP = _txtSeppiaTopP.Text.Trim();
+        s.SeppiaTopK = _txtSeppiaTopK.Text.Trim();
+        s.SeppiaMinP = _txtSeppiaMinP.Text.Trim();
+        s.SeppiaPresence = _txtSeppiaPresence.Text.Trim();
+        s.SeppiaRepeatPenalty = _txtSeppiaRepeatPenalty.Text.Trim();
+        s.SeppiaMaxBatch = _txtSeppiaMaxBatch.Text.Trim();
         // —— 卡2 通用行（当前激活模块的视图）——
         ActiveView.CollectCard2(s);
         return s;
@@ -249,12 +265,24 @@ public partial class MainForm
         _txtNinferDraft.Text = s.NinferDraft;           // DEC-107：投机深度 / 投机方式改输入框（原下拉的项表逻辑退役）
         _txtNinferSpec.Text = s.NinferSpec;
         _txtNinferMaxTokens.Text = s.NinferMaxTokens;
+        _txtNinferConcurrency.Text = s.NinferConcurrency;   // 2026-12-19：main 段那一格（段里没写 = 空）
         _txtNinferTemperature.Text = s.NinferTemperature;
         _txtNinferTopP.Text = s.NinferTopP;
         _txtNinferTopK.Text = s.NinferTopK;
         _txtNinferPresence.Text = s.NinferPresence;
         _swNinferLmHead.Checked = s.NinferLmHead;
         RefreshNinferBackendUi();       // 把下拉项表按当前值重设一遍
+        // —— Seppia 侧（第四模块）——
+        _txtPortSeppia.Text = s.SeppiaPort;
+        SetSeppiaReasoning(s.SeppiaEffort);
+        _swSeppiaVision.Checked = s.SeppiaVision;
+        _txtSeppiaTemperature.Text = s.SeppiaTemperature;
+        _txtSeppiaTopP.Text = s.SeppiaTopP;
+        _txtSeppiaTopK.Text = s.SeppiaTopK;
+        _txtSeppiaMinP.Text = s.SeppiaMinP;
+        _txtSeppiaPresence.Text = s.SeppiaPresence;
+        _txtSeppiaRepeatPenalty.Text = s.SeppiaRepeatPenalty;
+        _txtSeppiaMaxBatch.Text = s.SeppiaMaxBatch;
         // —— 卡2 视图 + 选中恢复（B 段）——
         var tag = ActiveView.TagOf(s);
         SelectModel(tag);

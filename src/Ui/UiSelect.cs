@@ -254,26 +254,31 @@ internal sealed partial class DarkSelect : Control
     internal int TextRoomForTest() => TextRoomPx(Width - 1);        // OnPaint 先减了 1（描边留位）
 
     // 弹列表宽度：默认 = 控件自身宽（菜单与输入框对得上），MinDropWidth 只当地板，最后再被屏幕可用宽夹住。
-    int PopupWidth(int maxAvailable) => Math.Min(Math.Max(Width, UiTheme.S(this, MinDropWidth)), Math.Max(1, maxAvailable));
+    int PopupWidth(int maxAvailable) => PopupWidth(Width, maxAvailable);
+    int PopupWidth(int want, int maxAvailable) => Math.Min(Math.Max(want, UiTheme.S(this, MinDropWidth)), Math.Max(1, maxAvailable));
     internal int PopupWidthForTest(int maxAvailable = 100000) => PopupWidth(maxAvailable);
 
-    public void OpenDropDown()
+    public void OpenDropDown() => OpenDropDownAt(RectangleToScreen(ClientRectangle), Width);
+
+    /// <summary>从给定屏幕矩形下沿展开（2026-12-19「上下文」那格的档位入口借这只下拉的弹层：
+    /// 宿主不是下拉本身，而是那只输入框 —— 所以锚点与宽度都由调用方给）。
+    /// 契约与 <see cref="OpenDropDown"/> 一字不差：缝为 0、放不下就翻到上方、再放不下贴屏底。</summary>
+    internal void OpenDropDownAt(Rectangle anchor, int widthHint = 0)
     {
         if (_popup is not null || !Enabled || !Visible) return;
         if (_items.Count == 0) return;
 
-        var screen = Screen.FromControl(this).WorkingArea;
-        int w = PopupWidth(screen.Width - UiTheme.S(this, 16));
+        var screen = Screen.FromRectangle(anchor).WorkingArea;
+        int w = PopupWidth(widthHint > 0 ? widthHint : anchor.Width, screen.Width - UiTheme.S(this, 16));
         int maxH = Math.Min(UiTheme.S(this, 380), screen.Height / 2);
         var f = new DropForm(_items, _sel, w, maxH, DeviceDpi, BorderColor);
         // 缝必须是 0：框底那一行之后紧接着列表第一行。留 2px 的话两半轮廓之间会露出页面底色，
         // 等于又回到"两个个体"（用户 2026-12-14 实跑反馈）。
-        var top = PointToScreen(new Point(0, Height));
-        int y = top.Y;
+        int y = anchor.Bottom;
         _popupAbove = false;
         if (y + f.Height > screen.Bottom)
         {
-            int above = PointToScreen(Point.Empty).Y - f.Height;
+            int above = anchor.Top - f.Height;
             if (above >= screen.Top)
             {
                 y = above;
@@ -282,7 +287,7 @@ internal sealed partial class DarkSelect : Control
             }
             else y = Math.Max(screen.Top, screen.Bottom - f.Height);  // 上下都放不下：贴屏底，接缝判断不了，只能直边
         }
-        f.Location = new Point(top.X, y);
+        f.Location = new Point(anchor.Left, y);
         // Picked/Cancelled 都**延迟**关窗（CloseDropDownLater）：这两个回调是在弹窗自己的 WndProc 栈上触发的，
         // 当场 Dispose 自己会让后续消息处理踩在已释放对象上（BUG-009 的那类坑）；选中值立即更新，关窗投到空闲时。
         f.Picked += i => { CloseDropDownLater(); SelectedIndex = i; };

@@ -210,6 +210,9 @@ public partial class MainForm
     // ④（BUG-027）"加载/停止重扫把上方参数盖回旧值"：卡2 上下文格的读写 + 手动触发重扫
     internal string ContextBoxForTest => _txtContext.Text;
     internal void SetContextForTest(string v) => _txtContext.Text = v;
+    // 2026-12-19：并发数那格（只在 engine = main 的段出面）—— 自检用它验"改了必须点亮「保存」"
+    internal void SetNinferConcurrencyForTest(string v) => _txtNinferConcurrency.Text = v;
+    internal string NinferConcurrencyBoxForTest => _txtNinferConcurrency.Text;
     // DEC-135（A-1）：附加参数那格是"模板里根本没有的那一键"（只能来自打底）—— 跨件串参数的判据必须打在它上面
     internal string ExtraArgsBoxForTest => _txtExtra.Text;
     internal void SetExtraArgsForTest(string v) => _txtExtra.Text = v;

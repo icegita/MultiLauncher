@@ -75,8 +75,10 @@ public partial class MainForm
                 ? LlamaSectionEdits(CollectSettings(), _llamaEffective) : new List<LlamaIni.IniEdit>();
             // DEC-096：Ninfer 那一组的落点是选中那一段的 args（同一张确认框，第三组明细）
             var ninferSec = _ninferLoadedTag.Length > 0
-                ? NinferPendingChanges(CollectSettings(), ActiveBackend, _ninferEffective)
+                ? NinferPendingChanges(CollectSettings(), ActiveBackend, _ninferEffective, _ninferEngine)
                 : new List<string>();
+            // Seppia（第四模块，2026-12-22）：家底在 seppia.ini，同一张确认框列第四组明细
+            var seppiaSec = _seppiaLoadedTag.Length > 0 ? SeppiaPendingChanges(CollectSettings()) : new List<string>();
             string Detail(LlamaIni.IniEdit p)
             {
                 var nv = (p.Value ?? "").Trim();
@@ -87,6 +89,7 @@ public partial class MainForm
             var lines = new List<string>(own.Select(d => d.Label + " " + d.From + " → " + d.To));
             lines.AddRange(sec.Select(Detail));
             lines.AddRange(ninferSec);
+            lines.AddRange(seppiaSec);
             if (lines.Count > 0)
             {
                 var r = Dialogs.Confirm(this, "这些改动还没保存",

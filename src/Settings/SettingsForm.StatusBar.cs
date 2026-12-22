@@ -189,20 +189,16 @@ internal sealed partial class SettingsForm : Form
     int ScrollBottomNeed()
     {
         var page = _statPage;
-        var wrap = _statWrap;
-        if (page is null || wrap is null || !_statMaster.Checked) return 0;
-        return Math.Max(0, wrap.Bottom - page.AutoScrollPosition.Y + page.Padding.Bottom);
+        return page is null ? 0 : PageScrollNeed(page);
     }
 
     void SyncPageScrollBottom()
     {
         var page = _statPage;
         if (page is null) return;
-        int need = ScrollBottomNeed();
         _scrollBottomSyncCalls++;
-        _scrollBottomLastNeed = need;
-        if (page.AutoScrollMinSize.Height == need) return;
-        page.AutoScrollMinSize = new Size(0, need);
+        SyncPageScroll(page);
+        _scrollBottomLastNeed = page.AutoScrollMinSize.Height;
     }
 
     static Font SubCaptionFont() => UiTheme.Ui(8.5f);   // DEC-129④：子项（实时/平均）小一档

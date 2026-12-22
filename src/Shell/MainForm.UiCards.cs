@@ -24,7 +24,7 @@ public partial class MainForm
     }
 
     readonly List<(string Label, ToggleSwitch Sw, string Tip, Func<bool>? Shown)>
-        _advStrataToggles = new(), _advLlamaToggles = new(), _advNinferToggles = new();
+        _advStrataToggles = new(), _advLlamaToggles = new(), _advNinferToggles = new(), _advSeppiaToggles = new();
 
     // 高级区每枚格子「它的名字此刻该不该在明面上」= AdvLayout 两个分支各写一次的证人位。
     // 自检为什么不直接读 Label.Visible：无头跑时控件的 Visible 是"含祖先"的有效可见性，整棵树一律报 false

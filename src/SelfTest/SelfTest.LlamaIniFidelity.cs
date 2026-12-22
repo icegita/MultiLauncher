@@ -449,15 +449,15 @@ internal static partial class SelfTest
                     "读不动 / 不在 = 判\"没定过\"（不提示，口径同 DEC-067）");
 
                 // 9e4. 模块开关（B 段地基，DEC-024/025）：至少启用一个 + 关闭前先停服务（都在保存时拦）
-                Check("模块注册表：默认三个模块都启用（DEC-096 起 Ninfer 也在表里）",
+                Check("模块注册表：默认四个模块都启用（DEC-096 起 Ninfer、2026-12-22 起 Seppia 也在表里）",
                     ModuleRegistry.AnyEnabled(new Settings())
                     && ModuleRegistry.All.All(m => m.Enabled(new Settings())),
                     string.Join(" / ", ModuleRegistry.All.Select(m => m.DisplayName + (m.Enabled(new Settings()) ? "启用" : "停用"))));
-                var modOff = new Settings { EnableStrata = false, EnableLlama = false, EnableNinfer = false };
+                var modOff = new Settings { EnableStrata = false, EnableLlama = false, EnableNinfer = false, EnableSeppia = false };
                 Check("模块 ini 全关 -> 启动兜底至少启用一个（Strata）",
                     ModuleRegistry.EnsureAtLeastOne(modOff) && modOff.EnableStrata);
-                var modNinferOnly = new Settings { EnableStrata = false, EnableLlama = false, EnableNinfer = true };
-                Check("模块只启用 Ninfer 时兜底不动作（第三个模块进来后，兜底只认「全关」那一种情况）",
+                var modNinferOnly = new Settings { EnableStrata = false, EnableLlama = false, EnableNinfer = true, EnableSeppia = false };
+                Check("模块只启用 Ninfer 时兜底不动作（兜底只认「全关」那一种情况）",
                     !ModuleRegistry.EnsureAtLeastOne(modNinferOnly) && !modNinferOnly.EnableStrata && modNinferOnly.EnableNinfer);
                 var modLlamaOnly = new Settings { EnableStrata = false, EnableLlama = true };
                 Check("模块只启用 llama 时兜底不动作",
