@@ -157,10 +157,11 @@ public partial class MainForm
         // 2026-12-19 按段选引擎：这一段的 engine 决定 exe / 工作目录 / 要不要注入环环境变量（计划由纯函数给）
         var plan = NinferPlanFor(s, sec, argv);
         var exe = plan.ExePath;
-        var mainLabel = string.Equals(plan.Engine, NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase);
+        var mainLabel = NinferIni.IsNonRingEngine(plan.Engine);
         if (exe.Length == 0 || !File.Exists(exe))
         {
-            var dirLabel = mainLabel ? "「新引擎目录」" : "「引擎目录」";
+            var dirLabel = plan.Engine == NinferIni.EngineMuse ? "「Muse 引擎目录」"
+                         : plan.Engine == NinferIni.EngineQwen4 ? "「Qwen4 引擎目录」" : "「Qwen3.8 引擎目录」";
             FailNinfer("找不到引擎可执行",
                 $"（engine={plan.Engine}）" +
                 (plan.Dir.Length == 0 ? "引擎目录没填" : NinferExeNameFor(plan.Engine, plan.Dir) + " 不在：" + exe) +
@@ -251,7 +252,7 @@ public partial class MainForm
     ///   （他手动改了名也能起，日志与实际命令行会报用的是哪一只）；都没有 = 交回 `ninfer-serve.exe` 让报错点名。</summary>
     internal static string NinferExeNameFor(string engine, string dir)
     {
-        if (!string.Equals((engine ?? "").Trim(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+        if (!NinferIni.IsNonRingEngine(engine))      // DEC-259：muse / qwen4（含旧写 main/qwen）优先 ninfer-serve.exe；qwen3.8 旧环照旧 -89
             return NinferExeName(dir);
         try
         {

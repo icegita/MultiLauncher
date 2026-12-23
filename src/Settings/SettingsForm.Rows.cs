@@ -199,8 +199,9 @@ internal sealed partial class SettingsForm : Form
     // 仍用「打开」直达——那里没有"改"的余地，换成选择器就丢了直达入口（DEC-055 加它们本就是为了直达）。
     internal enum PathBtn { None, OpenFolder, PickFolder, PickFile, PickFileAny }
 
+    // DEC-265：可选 actionText/onAction = 在行内输入框右端紧跟一枚自定义动作按钮（如更新源行的「更新」）；descOut 交回下方副行 Label 供动态刷新。
     RoundedTextBox ValueRow(FlowLayoutPanel page, string title, string desc, string value, Action<string> set,
-                            PathBtn pb = PathBtn.None)
+                            PathBtn pb = PathBtn.None, string? actionText = null, Action? onAction = null, Label?[]? descOut = null)
     {
         var row = NewRow();
         int labelW = UiTheme.S(this, 150);
@@ -239,6 +240,13 @@ internal sealed partial class SettingsForm : Form
             };
             row.Controls.Add(btn);
         }
+        else if (actionText is not null && onAction is not null)
+        {
+            btn = Secondary(actionText, UiTheme.Window);
+            btn.Click += (_, _) => onAction();
+            row.Controls.Add(btn);
+        }
+        if (descOut is not null && descOut.Length > 0) descOut[0] = d;
         row.Controls.Add(t);
         row.Controls.Add(d);
         row.Controls.Add(box);

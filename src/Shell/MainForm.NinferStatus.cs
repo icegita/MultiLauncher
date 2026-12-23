@@ -224,7 +224,7 @@ public partial class MainForm
             return Math.Round(hintGiB, 1);
         // 2026-12-19：新主线引擎（engine = main）用**另一本账**（见 NinferMainGpuNeedGiB）：它的 KV 主体在 pinned
         // 主机内存，显存里只有 kv-resident 那一截，旧环那套"设备池 × 每 token"会算出 80+ GiB 把能跑的件拦死。
-        if (string.Equals(engine, NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+        if (NinferIni.IsNonRingEngine(engine))
         {
             var toksMain = NinferIni.Split(sec.Args);
             long res = long.TryParse(NinferIni.FlagValue(toksMain, "kv-resident"), out var rv) && rv > 0

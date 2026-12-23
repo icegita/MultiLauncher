@@ -22,7 +22,6 @@ internal sealed partial class SettingsForm : Form
     // DEC-058：更新那三行搬进了「更新」窗，设置页只留两行的**本机版本值**（升级完/切目录后要跟着刷）
     Label? _lblVerLocal;
     Label? _lblLlamaVer;
-    Label? _lblNinferVer;               // DEC-096：Ninfer 那条更新链把版本换掉了，这一行要跟着重读
     Label? _lblSeppiaVer;               // 第四模块（2026-12-22）：Seppia 无更新链，版本行跟着刷新
     Label? _lblAppUpdate;               // DEC-202：关于页「更新」那一行（本程序自更新的状态值）
     RoundedTextBox? _boxAppUpdateUrl;    // DEC-202：关于页「更新源」那一格（自检要断它可编辑）
@@ -192,16 +191,14 @@ internal sealed partial class SettingsForm : Form
             _lblLlamaVer.Text = _main.LlamaVersionForSettings();
             _lblLlamaVer.Parent?.PerformLayout();
         }
-        if (_lblNinferVer is not null)
-        {
-            _lblNinferVer.Text = _main.NinferVersionForSettings();
-            _lblNinferVer.Parent?.PerformLayout();
-        }
         if (_lblSeppiaVer is not null)
         {
             _lblSeppiaVer.Text = _main.SeppiaVersionForSettings();
             _lblSeppiaVer.Parent?.PerformLayout();
         }
+        // DEC-267：Ninfer 三行更新源副行只跟刷新本机当前版本（检查结果/进度/结果摘要统一在弹出的三行更新窗里看）
+        foreach (var kv in _mainRowSub)
+            if (!kv.Value.IsDisposed) kv.Value.Text = _main.NinferSlotInitialSubText(kv.Key);
         // DEC-202：关于页「更新」那一行也吃这条广播（探到新版 / 检查失败当场变，不靠重开设置页）
         if (_lblAppUpdate is not null)
         {

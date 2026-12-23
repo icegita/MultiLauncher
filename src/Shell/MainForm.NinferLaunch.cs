@@ -168,12 +168,16 @@ public partial class MainForm
 
     // ---------------- 按段选引擎：目录 / exe / 启动计划（2026-12-19） ----------------
 
-    /// <summary>这一段用哪个引擎目录：win（缺省）= 设置页「引擎目录」（旧环引擎那一份），
-    /// main = 「新引擎目录」（新主线引擎）。空串 = 设置里没填，调用方按"找不到引擎可执行"报。</summary>
-    internal static string NinferDirFor(Settings s, string engine) =>
-        string.Equals((engine ?? "").Trim(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase)
-            ? (s.NinferDirMain ?? "").Trim()
-            : (s.NinferDir ?? "").Trim();
+    /// <summary>这一段用哪个引擎目录（DEC-259 三槽）：win（缺省）= 旧环目录（NinferDir），
+    /// muse（及旧写 main）= Muse 目录（NinferDirMain），qwen4（及旧写 qwen）= Qwen4 专属目录（NinferDirQwen）。
+    /// 非法 engine 返回空串，绝不猜一个目录去起进程。</summary>
+    internal static string NinferDirFor(Settings s, string engine) => NinferIni.NormalizeEngine(engine) switch
+    {
+        NinferIni.EngineQwen38 => (s.NinferDir ?? "").Trim(),
+        NinferIni.EngineMuse => (s.NinferDirMain ?? "").Trim(),
+        NinferIni.EngineQwen4 => (s.NinferDirQwen ?? "").Trim(),
+        _ => "",
+    };
 
     /// <summary>引擎可执行的实际路径（按段 engine 取目录与 exe 名；目录不在 = 空串）。
     /// 与起服务同一判据 —— 版本行也走它，别在两处各拼一次。</summary>
@@ -195,7 +199,7 @@ public partial class MainForm
         var engine = NinferIni.EngineOf(sec);
         var dir = NinferDirFor(s, engine);
         var exe = dir.Length == 0 ? "" : Path.Combine(dir, NinferExeNameFor(engine, dir));
-        return new NinferLaunchPlan(engine, dir, exe, engine != NinferIni.EngineMain, NinferWinArgv(sec.File, argv));
+        return new NinferLaunchPlan(engine, dir, exe, !NinferIni.IsNonRingEngine(engine), NinferWinArgv(sec.File, argv));
     }
 
     // ---------------- 起前护栏（拒绝启动并说明；一条不达标就不起进程） ----------------
@@ -213,7 +217,7 @@ public partial class MainForm
     {
         // 2026-12-19 按段选引擎：这一段的 engine 决定后面哪几条判据参加（win = 旧环，一字未改；main = 新主线引擎）
         var engine = NinferIni.EngineOf(sec);
-        var isMain = string.Equals(engine, NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase);
+        var isMain = NinferIni.IsNonRingEngine(engine);
         var tokens = NinferIni.Split(sec.Args);
         var final = argvTokens ?? tokens;
         // ⓪ engine 值本身：非法值视为这一段不可启动（它决定 exe / 目录 / 环境变量，猜一个就等于起错引擎）
@@ -245,8 +249,11 @@ public partial class MainForm
         sec.File = NinferWinArtifactPath(s, sec.File, engine);
         // ② 件在不在（本地判）
         if (!File.Exists(sec.File))
-            return "找不到模型件：" + sec.File + "\n\n引擎目录对不对？到设置页 Ninfer 节" +
-                   (isMain ? "「新引擎目录」里核对。" : "「引擎目录」里核对。");
+        {
+            var label = engine == NinferIni.EngineMuse ? "「Muse 引擎目录」"
+                      : engine == NinferIni.EngineQwen4 ? "「Qwen4 引擎目录」" : "「Qwen3.8 引擎目录」";
+            return "找不到模型件：" + sec.File + "\n\n引擎目录对不对？到设置页 Ninfer 节" + label + "里核对。";
+        }
         // ③ 逐格数值校验（非法值 = 拒绝启动并说明，口径 DEC-086：护栏只换时机不换结论）
         foreach (var f in UiFlagsFor(backend, engine))
         {
@@ -267,7 +274,7 @@ public partial class MainForm
         //    这条不等式对新引擎不成立（它的 KV 主体在 pinned 主机内存、由 kv-resident / kv-capacity 自己分层）。
         if (isMain)
         {
-            LogN("$ 起前算数：engine=main（新主线引擎没有环）—— 页数不等式与显存账这两条壳不判，" +
+            LogN($"$ 起前算数：engine={engine}（无环引擎）—— 页数不等式与显存账这两条壳不判，" +
                  "KV 分层与显存由引擎自己算（不够它会 FATAL 并点名）");
         }
         else

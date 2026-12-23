@@ -40,7 +40,7 @@ internal sealed class UpdateForm : Form
     readonly HairLine _h1, _h2, _h3;   // 行间一条、行间一条、页脚前一条（与设置窗/弹窗同一口径）
     // 2026-12-16：WSL 那一行的控件随 WSL 小窗一起删除。
     // 意图值：窗没显示时 Control.Visible 恒 false（这个坑本项目一天踩过三次），自检与出图一律读这四个
-    bool _skipShown, _detailShown, _upgradeShown, _barShown, _xShown, _manualShown;
+    bool _skipShown, _detailShown, _upgradeShown, _barShown, _xShown, _manualShown, _manualLinkShown;
     Action? _refresh;                   // 挂进 MainForm 的刷新广播（关窗时摘掉）
 
     const int PadX = 18, LabelW = 92, RowH = 44, Gap = 10;
@@ -118,7 +118,13 @@ internal sealed class UpdateForm : Form
 
         // 语义全部沿用设置页那三枚（同一批 MainForm 出口，不另写一套流程）
         _btnSkip.Click += (_, _) => { if (_btnSkip.Text == "跳过") Skip(); else Unskip(); };
-        _btnDetail.Click += (_, _) => { if (_btnDetail.Text == "检查更新") Check(); else Detail(); };
+        _btnDetail.Click += (_, _) =>
+        {
+            var t = _btnDetail.Text;
+            if (t == "检查更新") Check();
+            else if (t == "查看更新内容") Detail();
+            else _v.ClickSecondaryAction();   // DEC-268：SecondaryActionLabel 覆写档（如 Muse「打开发布页」）
+        };
         _btnUpgrade.Click += (_, _) => Upgrade();
         // DEC-232：勾一下就落盘（值住 MultiLauncher.ini 的 SyncEngineOnUpgrade）—— 升级时读它决定要不要同步引擎。
         // 程序化推值（RefreshUi 把磁盘上的值推回来）不写回：那条路上只是把界面与设置对齐，不该再落一次盘。
@@ -221,13 +227,18 @@ internal sealed class UpdateForm : Form
         _manual.Visible = _manualShown;
         if (_manualShown)
         {
-            _manual.SetBounds(0, nextY, ClientSize.Width, UiTheme.S(this, 148));
+            _manual.SetBounds(0, nextY, ClientSize.Width, UiTheme.S(this, _manualLinkShown ? 148 : 86));
             _manualTitle.SetBounds(pad, UiTheme.S(this, 4), fullW, UiTheme.S(this, 20));
+            _manualUrl.Visible = _manualLinkShown;
+            _manualSize.Visible = _manualLinkShown;
+            _manualSha.Visible = _manualLinkShown && _manualSha.Text.Length > 0;
             _manualUrl.SetBounds(pad, _manualTitle.Bottom, fullW, UiTheme.S(this, 22));
             _manualSize.SetBounds(pad, _manualUrl.Bottom + UiTheme.S(this, 2), fullW, UiTheme.S(this, 18));
             _manualSha.SetBounds(pad, _manualSize.Bottom, fullW, UiTheme.S(this, 22));
-            _manualSha.Visible = _manualSha.Text.Length > 0;
-            _manualHint.SetBounds(pad, (_manualSha.Visible ? _manualSha.Bottom : _manualSize.Bottom) + UiTheme.S(this, 2), fullW, UiTheme.S(this, 18));
+            int hintTop = _manualLinkShown
+                ? (_manualSha.Visible ? _manualSha.Bottom : _manualSize.Bottom) + UiTheme.S(this, 2)
+                : _manualTitle.Bottom + UiTheme.S(this, 4);
+            _manualHint.SetBounds(pad, hintTop, fullW, UiTheme.S(this, 18));
             _btnLocal.SetBounds(right - _btnLocal.Width, _manualHint.Bottom + UiTheme.S(this, 4), _btnLocal.Width, _btnLocal.Height);
             nextY = _manual.Bottom + UiTheme.S(this, 10);
         }
@@ -263,7 +274,8 @@ internal sealed class UpdateForm : Form
         {
             // 没查过 / 已是最新 / 失败：只有前两行，第二枚回到「检查更新」
             _skipShown = false;
-            _btnDetail.Text = "检查更新"; _detailShown = true;
+            // DEC-264 / DEC-268：无报价时可经 SecondaryActionLabel 给手动兜底文案（如 Muse 的「打开发布页」）；默认 null 时照旧「检查更新」。
+            _btnDetail.Text = (!busy && _v.SecondaryActionLabel() is { Length: > 0 } altDetail) ? altDetail : "检查更新"; _detailShown = true;
             _status.Text = memo; _status.ForeColor = memoColor;
             // 检查中还没有 offer，但第三行要出来放那条来回扫的进度条（进度条只有这一个家）
             _upgradeShown = false;
@@ -291,21 +303,28 @@ internal sealed class UpdateForm : Form
         _chkEngine.Visible = _engineOptShown;
         _row3.Visible = _upgradeShown || _barShown;
 
-        // 手动下载兜底：同一版本连续失败 N 次后常驻，给直链与校验值，下完点「从本地包安装…」接回同一条安装链
+        // 手动安装入口常驻第四块；同一版本连败 N 次才额外贴出直链与校验值
         var manual = _v.ManualDownload();
         _manualShown = manual is not null;
+        _manualLinkShown = _manualShown && manual!.Ready && manual.Failures >= MainForm.SeppiaManualDownloadAfterFails;
         if (manual is not null)
         {
-            _manualTitle.Text = $"内置下载连续失败 {manual.Failures} 次 · 手动下载";
-            _manualUrl.Text = manual.Url;
-            _manualSize.Text = manual.Size > 0
-                ? $"预期体积 {manual.Size:N0} 字节" + (manual.Sha256.Length > 0 ? " ｜ sha256 见下方" : "（上游未给摘要）")
-                : "手动下载后按 sha256 校验";
-            _manualSha.Text = manual.Sha256;
-            _manualHint.Text = "下好 " + manual.FileName + " 后点「从本地包安装…」，不用自己解压";
+            _manualTitle.Text = _manualLinkShown ? $"内置下载连续失败 {manual.Failures} 次 · 手动下载" : "手动安装";
+            _manualUrl.Text = _manualLinkShown ? manual.Url : "";
+            _manualSize.Text = _manualLinkShown
+                ? (manual.Size > 0
+                    ? $"预期体积 {manual.Size:N0} 字节" + (manual.Sha256.Length > 0 ? " ｜ sha256 见下方" : "（上游未给摘要）")
+                    : "手动下载后按 sha256 校验")
+                : "";
+            _manualSha.Text = _manualLinkShown ? manual.Sha256 : "";
+            _manualHint.Text = !manual.Ready
+                ? "先点「检查更新」核对远端摘要，再选本地更新包"
+                : _manualLinkShown
+                    ? "下好 " + manual.FileName + " 后点「从本地包安装…」，不用自己解压"
+                    : "已有 " + manual.FileName + "？点「从本地包安装…」，按远端摘要核对后安装，不用自己解压";
         }
         _btnLocal.Visible = _manualShown;
-        _btnLocal.Enabled = _manualShown && !busy;
+        _btnLocal.Enabled = _manualShown && manual!.Ready && !busy;
 
         // 忙态：三枚原地灰置（摆位不变），只留「关闭」——两条链互斥，任一条忙都不能点出第二条
         _btnSkip.Enabled = _btnDetail.Enabled = _btnUpgrade.Enabled = !busy;
@@ -340,7 +359,8 @@ internal sealed class UpdateForm : Form
     }
     /// <summary>自检/出图用：手动下载兜底块的内容（窗没显示时读意图值，不读 Control.Visible）。</summary>
     internal string ManualPanelTextForTest() => _manualShown
-        ? _manualTitle.Text + "|" + _manualUrl.Text + "|" + _manualSize.Text + "|" + _manualSha.Text + "|" + _manualHint.Text
+        ? (_manualLinkShown ? "link|" : "plain|") + _manualTitle.Text + "|" + _manualUrl.Text + "|" + _manualSize.Text
+          + "|" + _manualSha.Text + "|" + _manualHint.Text
           + "|btn=" + _btnLocal.Text + (_btnLocal.Enabled ? "" : "/dis")
         : "hidden";
     internal string LayoutTextForTest() =>

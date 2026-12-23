@@ -6,12 +6,12 @@ internal sealed partial class SettingsForm : Form
 {
     // ---------------- Ninfer 节（DEC-096 第三个模块；共用 → 引擎 → 维护）----------------
     // 「公开端口」这一行**没有**（DEC-089）：它与卡1「监听端口」是同一个值，单一入口在主界面那一格。
-    // 「维护」组与另两节同一形状、同一行序：**更新源 → 版本 → 回退 → 各自模块独有**。这一族有两条链，
-    // 所以那一组里按后端各排一遍（行名带 · WSL / · WIN），最后那行「改动前自动备份」是两个后端共用的家底。
+    // DEC-264 / DEC-268：Ninfer 三槽更新源与各自引擎目录成对放在「引擎」组（行名无括号），
+    // 「维护」组只留 引擎 exe 回退 / 改动前自动备份（无版本行、无更新源）。
     FlowLayoutPanel PageNinfer()
     {
         var page = NewPage();
-        GroupTitle(page, "共用（两个后端一起用的）");
+        GroupTitle(page, "共用");
         ValueRow(page, "内部端口", "引擎实际绑定的端口。留空 = 公开端口 + 1，撞车会自动避让。",
             _s.NinferInternalPort, v => _s.NinferInternalPort = v);
         // DEC-157：「显存互斥处理」这一格**挪到「通用 → 显存」**—— 这一档从设计第一天就是跨模块的（支点 I「三模块
@@ -19,29 +19,42 @@ internal sealed partial class SettingsForm : Form
         AboutRow(page, "模型配置", MainForm.NinferIniPath(), openText: "打开", onOpen: () => _main.RevealNinferIni());
 
         GroupTitle(page, "引擎");
-        // 2026-12-19 按模型段选引擎：两套引擎并存，各有一个目录 —— 段里写 `engine = main` 的走下面那一行，
-        // 没写（缺省 win）的照旧走这一行。两行都只登记路径，选哪一套由段级 `engine` 键说了算（壳不按目录猜）。
-        ValueRow(page, "引擎目录", "旧环引擎（段里 engine 缺省 = win）的 exe 与模型件所在目录。",
+        // DEC-264 / DEC-265：三对「引擎目录 + 更新源」在「引擎」组成对无括号；
+        // 每行更新源地址框右端紧跟一枚「更新」按钮（写死本行槽位，绝不跟主界面下拉走），副行显示「当前版本：…」。
+        _mainRowSub.Clear();
+        ValueRow(page, "Qwen3.8 引擎目录", "旧环引擎（段里 engine 缺省 = qwen3.8，兼容写 win）的 exe 目录。",
             _s.NinferDir, v => _s.NinferDir = v, pb: PathBtn.PickFolder);
-        ValueRow(page, "新引擎目录", "新主线引擎（段里 engine = main）的 exe 与它那几个 DLL 所在目录。",
+        UpdateSourceRow(page, "Qwen3.8 更新源", NinferIni.EngineQwen38, _s.NinferUpdateUrl, v => _s.NinferUpdateUrl = v);
+        ValueRow(page, "Muse 引擎目录", "Muse 引擎（段里 engine = muse，旧写 main 兼容）的 exe 与依赖库目录（ninfer-all）。",
             _s.NinferDirMain, v => _s.NinferDirMain = v, pb: PathBtn.PickFolder);
+        UpdateSourceRow(page, "Muse 更新源", NinferIni.EngineMuse, _s.NinferMuseUpdateUrl, v => _s.NinferMuseUpdateUrl = v);
+        ValueRow(page, "Qwen4 引擎目录", "Qwen4 专用引擎（段里 engine = qwen4，旧写 qwen 兼容）的 exe 目录。",
+            _s.NinferDirQwen, v => _s.NinferDirQwen = v, pb: PathBtn.PickFolder);
+        UpdateSourceRow(page, "Qwen4 更新源", NinferIni.EngineQwen4, _s.NinferMainUpdateUrl, v => _s.NinferMainUpdateUrl = v);
         ValueRow(page, "空闲停服(分钟)", "多久没有请求就停服还显存。", _s.NinferIdleWin, v => _s.NinferIdleWin = v);
 
         GroupTitle(page, "维护");
-        ValueRow(page, "更新源", "GitHub 的 releases 地址。", _s.NinferUpdateUrl, v => _s.NinferUpdateUrl = v);
-        // 2026-12-19：新主线引擎（段里 engine = main）走另一条链 —— 上游是独立的 GitHub 仓库（Release 里挂成套 zip）。
-        // 与旧环那条同一形状（网页或 api 地址都吃）；留空 = 不检查（两条链按段的 engine 各走各的）。
-        ValueRow(page, "新引擎更新源", "新主线引擎（段里 engine = main）的 GitHub 仓库地址，Release 里挂成套 zip。留空 = 不检查。",
-            _s.NinferMainUpdateUrl, v => _s.NinferMainUpdateUrl = v);
-        _lblNinferVer = AboutRow(page, "版本", _main.NinferVersionForSettings(),
-            openText: "更新…", onOpen: () => _main.OpenUpdateWindow(MainForm.NinferKey, this));
-        // DEC-110⑤：这一枚补的是"备份有、入口没有"那笔账（原来那句"用上面那行退回旧 exe"指的是配置备份，名不副实）。
-        // 「套件完整性校验」整行按用户口径删掉。
+        // DEC-266：「维护」组不再放「版本」行（它显示的是主界面下拉那套模型的版本，放这误导且与三行副行当前版本重复）；
+        // _lblNinferVer 保持 null（RefreshUpdateRows 有空判）。
         ButtonRow(page, "引擎 exe 回退", "换 exe 前会自动存一份备份，这里挑一份退回去。",
             "恢复 exe…", () => _main.RestoreNinferExeFromBackup());
         ButtonRow(page, "改动前自动备份", "每次写配置前自动存一份备份。",
             "恢复…", () => _main.RestoreNinferIniFromBackup());
         return page;
+    }
+
+    readonly Dictionary<string, Label> _mainRowSub = new(StringComparer.OrdinalIgnoreCase);
+
+    void UpdateSourceRow(FlowLayoutPanel page, string title, string slotEngine, string value, Action<string> set)
+    {
+        var holder = new Label?[1];
+        RoundedTextBox box = null!;
+        // DEC-267：行尾「更新」统一开原三行更新窗（写死本行槽位、owner = 本设置窗），不再另造弹窗与轮询计时器
+        box = ValueRow(page, title, _main.NinferSlotInitialSubText(slotEngine), value, set,
+            actionText: "更新",
+            onAction: () => _main.OpenNinferSlotUpdateWindow(slotEngine, () => box.IsDisposed ? null : box.Text.Trim(), this),
+            descOut: holder);
+        if (holder[0] is { } lb) _mainRowSub[slotEngine] = lb;
     }
 
     FlowLayoutPanel PageGeneral()

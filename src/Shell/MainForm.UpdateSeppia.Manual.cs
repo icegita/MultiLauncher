@@ -1,10 +1,11 @@
 namespace MultiLauncher;
 
-// Seppia 内置下载连败后的手动下载兜底（2026-12-23）：同一版本连续下载/校验失败 N 次后，
-// 更新窗常驻直链与校验值，用户自己下好 zip 再点「从本地包安装…」，按同一条校验/备份/覆盖/回滚链装进去。
+// Seppia 手动安装入口（2026-12-23）：更新窗第四块常驻「从本地包安装…」，不依赖失败次数；
+// 同一版本内置下载/校验连败 N 次后，这一块额外贴出 GitHub 永久直链与校验值。
+// 本地包按同一条体积/sha256 核对 + 备份/覆盖/回滚链装进去，绝不删用户挑的文件。
 public partial class MainForm
 {
-    /// <summary>同一版本内置下载/校验连续失败这么多次后给出手动下载兜底。</summary>
+    /// <summary>同一版本内置下载/校验连续失败这么多次后额外贴出直链与校验值。</summary>
     internal const int SeppiaManualDownloadAfterFails = 3;
 
     int _seppiaFailCount;
@@ -14,17 +15,20 @@ public partial class MainForm
     internal static int SeppiaFailCountAfter(int prev, string prevTag, string tag) =>
         tag.Length > 0 && string.Equals(prevTag, tag, StringComparison.OrdinalIgnoreCase) ? prev + 1 : 1;
 
-    /// <summary>达到阈值且这一版与当前远端一致时，给出手动下载兜底信息；否则 null。</summary>
-    internal static ManualDownloadInfo? SeppiaManualInfoFor(int failCount, string tag, string failTag,
+    /// <summary>连败达到阈值才额外贴直链与校验值。</summary>
+    internal static bool SeppiaManualShowLink(int failCount) => failCount >= SeppiaManualDownloadAfterFails;
+
+    /// <summary>未探到远端版本时 Ready=false（按钮置灰并提示先检查更新）；探到后 Ready=true。</summary>
+    internal static ManualDownloadInfo? SeppiaManualInfoFor(int failCount, string tag,
         string url, long size, string sha, string assetName) =>
-        failCount >= SeppiaManualDownloadAfterFails && tag.Length > 0 && url.Length > 0
-        && string.Equals(failTag, tag, StringComparison.OrdinalIgnoreCase)
-            ? new ManualDownloadInfo(url, size, sha, assetName, failCount)
-            : null;
+        tag.Length == 0
+            ? new ManualDownloadInfo("", 0, "", "", failCount, false)
+            : new ManualDownloadInfo(url, size, sha, assetName, failCount, url.Length > 0);
 
     internal ManualDownloadInfo? SeppiaManualDownloadInfo() =>
-        SeppiaManualInfoFor(_seppiaFailCount, _seppiaRemoteTag, _seppiaFailTag,
-            _seppiaRemoteUrl, _seppiaRemoteAssetSize, _seppiaRemoteSha256, _seppiaRemoteAssetName);
+        SeppiaManualInfoFor(
+            string.Equals(_seppiaFailTag, _seppiaRemoteTag, StringComparison.OrdinalIgnoreCase) ? _seppiaFailCount : 0,
+            _seppiaRemoteTag, _seppiaRemoteUrl, _seppiaRemoteAssetSize, _seppiaRemoteSha256, _seppiaRemoteAssetName);
 
     internal void ClearSeppiaFailures() { _seppiaFailTag = ""; _seppiaFailCount = 0; }
 
@@ -36,7 +40,7 @@ public partial class MainForm
         _seppiaFailTag = tag;
         LogP($"Seppia {tag} 内置下载第 {_seppiaFailCount} 次失败：{reason}" +
              (_seppiaFailCount >= SeppiaManualDownloadAfterFails
-                 ? "；已连续失败 " + SeppiaManualDownloadAfterFails + " 次，更新窗给出手动下载直链与「从本地包安装…」" : ""));
+                 ? "；已连续失败 " + SeppiaManualDownloadAfterFails + " 次，更新窗贴出手动下载直链与校验值" : ""));
         UiPost(PokeUpdateUi);
     }
 
@@ -46,7 +50,7 @@ public partial class MainForm
     {
         if (_seppiaUpdating) return;
         var info = SeppiaManualDownloadInfo();
-        if (info is null) return;
+        if (info is null || !info.Ready) return;
         using var ofd = new OpenFileDialog
         {
             Title = "选择已下载的 Seppia 更新包",

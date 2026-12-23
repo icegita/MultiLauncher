@@ -36,5 +36,8 @@ class RoundedPanel : Panel
         g.FillPath(brush, path);
         using var pen = new Pen(BorderColor, 1f);
         g.DrawPath(pen, path);
+        // BUG-096（2026-12-23）：以前漏调 base.OnPaint，外部挂的 `Paint +=` 事件永远不触发（铭牌底框在、字没画）。
+        // 放在末尾触发 = 订阅者画在圆角底框之上，不改变原有绘制顺序与结果。
+        base.OnPaint(e);
     }
 }

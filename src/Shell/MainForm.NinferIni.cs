@@ -147,7 +147,7 @@ public partial class MainForm
         // 2026-12-19 按模型段选引擎：新主线引擎那三枚布尔（段里写 `= true`）**界面上没有格子**。
         // 它们进了 BoolFlags（不然 `xxx = true` 会被折成裸值），但这里必须同时声明"没格子" ——
         // 有格子就归壳管：Build 会从命令行摘掉它、再按界面值（空 = 关）加回去 = 这三枚永远发不出去。
-        "gdn-state-fp16" or "prefill-cublas" or "wddm-evictable-budget" => false,
+        "gdn-state-fp16" or "prefill-cublas" or "wddm-evictable-budget" or "gumbel-sampling" => false,   // DEC-261：gumbel-sampling 同为界面无格布尔，段里原样透传
         _ => true,
     };
 
@@ -183,11 +183,11 @@ public partial class MainForm
     /// 2026-12-19 按模型段选引擎：`max-concurrency` 只在 **engine = main** 时算"有格子"（界面上那一枚输入框只在
     /// main 段出面）。放进这张表 = 归壳管（起服务时从段里摘掉、按界面值重加），**旧环段一个字都不能加** ——
     /// 那枚旗标以前是"原样透传"，摘了就等于把"环硬拒 mc>1"那条护栏自己拆掉。</summary>
-    internal static IEnumerable<string> UiFlagsFor(string backend, string engine = NinferIni.EngineWin)
+    internal static IEnumerable<string> UiFlagsFor(string backend, string engine = NinferIni.EngineQwen38)
     {
         foreach (var f in NinferIni.ValueFlags.Concat(NinferIni.BoolFlags).Where(f => FlagShown(f, backend)))
             yield return f;
-        if (string.Equals((engine ?? "").Trim(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+        if (NinferIni.IsNonRingEngine(engine))       // DEC-259：muse / qwen4（及旧写 main）都归壳管并发数
             yield return "max-concurrency";
     }
 
@@ -199,7 +199,7 @@ public partial class MainForm
 
     /// <summary>界面值 → 一份编辑清单（只装与"当前生效值"真不一样的；留空 = 摘掉那枚旗标）。
     /// 排队超时在这里换算：界面按秒填、argv 要毫秒。</summary>
-    internal static List<NinferIni.Edit> NinferEditsFromUi(Settings s, string backend, string engine = NinferIni.EngineWin)
+    internal static List<NinferIni.Edit> NinferEditsFromUi(Settings s, string backend, string engine = NinferIni.EngineQwen38)
     {
         var list = new List<NinferIni.Edit>();
         foreach (var f in UiFlagsFor(backend, engine))
@@ -216,7 +216,7 @@ public partial class MainForm
     /// 界面上那一格与 args 里那枚一样就一个字符不动）。比的是**界面口径**的值（排队超时按秒），
     /// 写出去的值才是 argv 口径（毫秒）—— 换算只在一处发生。</summary>
     internal static List<NinferIni.Edit> NinferSectionEdits(Settings s, string backend, Dictionary<string, string> effective,
-                                                            string engine = NinferIni.EngineWin)
+                                                            string engine = NinferIni.EngineQwen38)
     {
         var list = new List<NinferIni.Edit>();
         foreach (var e in NinferEditsFromUi(s, backend, engine))
@@ -238,7 +238,7 @@ public partial class MainForm
     /// <summary>关窗确认框用的明细：界面上与生效值真不一样的那些旗标，逐条说成人话（口径同 llama 那一路）。
     /// 要人决策的地方不能只给旗标名（DEC-082 第 6 条）。</summary>
     internal static List<string> NinferPendingChanges(Settings s, string backend, Dictionary<string, string> effective,
-                                                       string engine = NinferIni.EngineWin)
+                                                       string engine = NinferIni.EngineQwen38)
     {
         var list = new List<string>();
         foreach (var e in NinferSectionEdits(s, backend, effective, engine))

@@ -30,7 +30,7 @@ internal static partial class NinferIni
     /// `gpu-need-gib` = 这一件的显存估算覆盖值（GiB，含权重）—— 引擎那张档表是按老两件实测的，
     /// 新件（`Qwen3.8-27B-Coder390-…` 两档）实测比表便宜约 3 GiB，按表算会把能跑的件拦在启动前。
     /// 写它 = 那一件的读数有出处（调优记录/`capacity |` 行），没写 = 照旧按档表算。
-    /// `engine` = 这一段用哪套引擎（win = 旧环引擎，缺省；main = 新主线引擎）—— 壳按它选 exe/目录/环境变量/护栏，
+    /// `engine` = 这一段用哪套引擎（qwen3.8 = 旧环槽缺省，兼容写 win；muse = Muse 槽，兼容 main；qwen4 = Qwen4 槽，兼容 qwen）—— 壳按它选目录/exe/环境变量/护栏，
     /// 引擎自己完全不认这个词，所以进命令行就是 unknown argument。</summary>
     internal static readonly string[] ShellOnlyKeys = { "gpu-need-gib", "engine" };
 
@@ -39,38 +39,55 @@ internal static partial class NinferIni
     // kv-capacity ≥ max-context），暂时合并不了 → 段级键 `engine` 说这一段归哪一套。
     // **缺省必须是 win**：老家底里一个 engine 都没写，行为要逐字不变。
 
-    /// <summary>旧环引擎（`D:\infer-engine\engine\ninfer-serve-89.exe`）：缺省值，五个 NINFER_KV_* 环环境变量 + Legacy 护栏。</summary>
-    internal const string EngineWin = "win";
-    /// <summary>新主线引擎（`D:\infer-engine\engine\main\ninfer-serve.exe`）：不注入环环境变量 + Main 护栏。</summary>
-    internal const string EngineMain = "main";
+    /// <summary>qwen3.8 引擎槽（旧环引擎槽，缺省）：旧写 `win` 与空白都归这里。跑 `ninfer-serve-89.exe`、注五个 NINFER_KV_*、走旧环护栏与 GitHub 更新链。</summary>
+    internal const string EngineQwen38 = "qwen3.8";
+    /// <summary>Muse 引擎槽（DEC-259：原 engine = main 改名 muse，旧写 main 也归这里）：目录取 NinferDirMain，ninfer-serve.exe + 无环 Main 护栏。</summary>
+    internal const string EngineMuse = "muse";
+    /// <summary>Qwen4 专用引擎槽（DEC-262：原短名 qwen 正名为 qwen4，旧写 qwen 也归这里）：目录取 NinferDirQwen，ninfer-serve.exe + 无环 Main 护栏。</summary>
+    internal const string EngineQwen4 = "qwen4";
 
-    /// <summary>这一段归哪套引擎；没写 / 空白 = <see cref="EngineWin"/>（老家底零迁移）。</summary>
-    public static string EngineOf(Section sec)
+    /// <summary>规范化 engine 写法（大小写不敏感）：空或旧写 win = qwen3.8；旧写 main = muse；旧写 qwen = qwen4；无法识别的原样小写交回由 IsValidEngine 拒。</summary>
+    public static string NormalizeEngine(string? engine)
     {
-        var e = (sec.Engine ?? "").Trim().ToLowerInvariant();
-        return e.Length == 0 ? EngineWin : e;
+        var e = (engine ?? "").Trim().ToLowerInvariant();
+        return e switch
+        {
+            "" or "win" or "qwen3.8" => EngineQwen38,
+            "muse" or "main" => EngineMuse,
+            "qwen4" or "qwen" => EngineQwen4,
+            _ => e,
+        };
     }
 
-    /// <summary>合法值只有 win / main。</summary>
+    /// <summary>这一段归哪套引擎（归一后的正名 qwen3.8 / muse / qwen4）；没写 / 空白 / 旧写 win = <see cref="EngineQwen38"/>。</summary>
+    public static string EngineOf(Section sec) => NormalizeEngine(sec.Engine);
+
+    /// <summary>muse / qwen4 两槽共用的一套非环口径（不注 NINFER_KV_*、exe 为 ninfer-serve.exe、Main 系护栏与显存估算）。
+    /// 旧写 main / qwen 传进来也算 true（兼容直调护栏的调用点）。</summary>
+    public static bool IsNonRingEngine(string? engine) => NormalizeEngine(engine) is "muse" or "qwen4";
+
+    /// <summary>合法值 qwen3.8 / muse / qwen4（另兼容旧写 win、main、qwen 与空白缺省）。</summary>
     public static bool IsValidEngine(string? engine)
     {
         var e = (engine ?? "").Trim();
-        return e.Length == 0
-            || string.Equals(e, EngineWin, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(e, EngineMain, StringComparison.OrdinalIgnoreCase);
+        if (e.Length == 0) return true;
+        var n = NormalizeEngine(e);
+        return string.Equals(n, EngineQwen38, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(n, EngineMuse, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(n, EngineQwen4, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>非法 engine 值那一句（只有这一处措辞；启动被拒与自检共用）。</summary>
     internal const string EngineProblemText =
-        "engine 只能是 win / main（win = 旧环引擎，缺省；main = 新主线引擎）";
+        "engine 只能是 qwen3.8 / muse / qwen4（qwen3.8 = 旧环引擎槽，缺省，兼容旧写 win；muse = Muse 引擎槽，兼容旧写 main；qwen4 = Qwen4 引擎槽，兼容旧写 qwen）";
 
     /// <summary>按段名找它归哪套引擎（找不到 = 缺省 win：调用方那条"没有这一件"的判据会先说话）。</summary>
     public static string EngineForTag(IEnumerable<Section> sections, string? tag)
     {
         var t = (tag ?? "").Trim();
-        if (t.Length == 0) return EngineWin;
+        if (t.Length == 0) return EngineQwen38;
         var hit = sections.FirstOrDefault(x => string.Equals(x.Name, t, StringComparison.OrdinalIgnoreCase));
-        return hit is null ? EngineWin : EngineOf(hit);
+        return hit is null ? EngineQwen38 : EngineOf(hit);
     }
 
     /// <summary>段里某个键的原值（身份键与壳自己的键走这里；argv 层的旗标用 <see cref="FlagValue"/>）。
@@ -204,15 +221,15 @@ internal static partial class NinferIni
         "temperature", "top-p", "top-k", "presence-penalty", "default-reasoning-effort",
     };
 
-    /// <summary>布尔旗标（只认在不在，没有值）。2026-12-19 按模型段选引擎那一轮补进后三枚：
-    /// 新主线引擎（engine = main）的段里会写 `gdn-state-fp16 = true` / `prefill-cublas = true` /
-    /// `wddm-evictable-budget = true`，不收进这张表就会被 <see cref="KeysToArgv"/> 折成 `--xxx true` 裸值
-    /// （引擎把 `true` 当成位置参数 = unknown argument）。
-    /// 这三枚**界面上没有格子**（见 MainForm.FlagShown），所以起服务时按"表外布尔"原样透传、壳不摘不追加。</summary>
+    /// <summary>布尔旗标（只认在不在，没有值）。后四枚补的是无环引擎（muse / qwen4）常用开关：
+    /// 段里会写 `gdn-state-fp16 = true` / `prefill-cublas = true` / `wddm-evictable-budget = true` / `gumbel-sampling = true`，
+    /// 不收进这张表就会被 <see cref="KeysToArgv"/> 折成 `--xxx true` 裸值（引擎把 `true` 当成位置参数 / 多余参数 = 报错退出）。
+    /// 后四枚**界面上没有格子**（见 MainForm.FlagShown），所以起服务时按"表外布尔"原样透传、壳不摘不追加。
+    /// 注意：不在本表里的键不要写 `= true`（会拼成 `--键 true`）；DEC-261 补入 `gumbel-sampling`。</summary>
     internal static readonly string[] BoolFlags =
     {
         "lm-head-draft", "vision", "preserve-thinking", "no-thinking",
-        "gdn-state-fp16", "prefill-cublas", "wddm-evictable-budget",
+        "gdn-state-fp16", "prefill-cublas", "wddm-evictable-budget", "gumbel-sampling",
     };
 
     /// <summary>由壳定、模板里就算写了也要摘掉的三枚（引擎绑内部口；model-id = 段名）。</summary>

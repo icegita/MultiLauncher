@@ -162,14 +162,17 @@ public partial class MainForm
         /// <summary>内置下载连续失败后的手动下载兜底（目前只有 Seppia 给）；null = 更新窗不出面。</summary>
         public Func<ManualDownloadInfo?>? ManualDownloadGet { get; init; }
         public Action? InstallFromLocalFile { get; init; }
+        /// <summary>更新窗第二行按钮文案覆写（DEC-264：Muse 给「打开发布页」）；null = 照旧「检查更新」。</summary>
+        public Func<string?>? SecondaryActionLabelGet { get; init; }
+        public Action? SecondaryActionClickGet { get; init; }
         public required Action ShowUpdateDetail { get; init; }
         public required Action StartUpgrade { get; init; }
         public required Action SkipOffer { get; init; }
         public required Action UnskipOffer { get; init; }
         /// 更新中途点小 X（只有下载/解压那两档给取消，DEC-055；标志位按模块各一份，DEC-061）
         public required Action RequestCancelUpdate { get; init; }
-        /// <summary>DEC-097③：一个模块在一个更新窗里**不止一段**时，第一段要给自己起个标题
-        /// （Ninfer = WIN 后端那一支链），否则它与下面那段分不清。单段模块给 null = 仍旧只写模块名。</summary>
+        /// <summary>DEC-097③：一个模块在一个更新窗里**不止一段**时，第一段要给自己起个标题（如 AppUpdateCard 的「本程序」）；
+        /// 单段模块给 null = 仍旧只写模块名（Ninfer 自 DEC-244 起单后端单段，PrimarySectionTitle 为 null）。</summary>
         public string? PrimarySectionTitle { get; init; }
         // —— 壳网关（路由模式就是它实现出来的）——
         /// 挂上 = 本模块走壳网关（今天只有 Strata）；null = 路由由引擎自己实现（llama.cpp 的 --models-preset）
@@ -220,6 +223,8 @@ public partial class MainForm
         }
         ManualDownloadInfo? IUpdatePane.ManualDownload() => ManualDownloadGet?.Invoke();
         void IUpdatePane.InstallFromLocalFile() => InstallFromLocalFile?.Invoke();
+        string? IUpdatePane.SecondaryActionLabel() => SecondaryActionLabelGet?.Invoke();
+        void IUpdatePane.ClickSecondaryAction() { if (SecondaryActionClickGet is not null) SecondaryActionClickGet(); else ShowUpdateDetail(); }
         void IUpdatePane.CheckUpdateNow() => CheckUpdateNow();
         void IUpdatePane.ShowUpdateDetail() => ShowUpdateDetail();
         void IUpdatePane.StartUpgrade() => StartUpgrade();
@@ -565,15 +570,16 @@ public partial class MainForm
         StopQuiet = StopNinferQuiet,
         ModelAction = NinferModelAction,
         UpdateBusy = () => NinferUiBusy,
-        CheckUpdateNow = NinferCheckUpdate,
-        UpdateOfferSeen = () => _ninferRemoteTag.Length > 0
-            && string.Equals(_ninferRemoteEngine, NinferEngineOfCurrentSelection(), StringComparison.OrdinalIgnoreCase),
-        Offer = NinferUpdateOfferForSettings,
+        CheckUpdateNow = () => NinferCheckUpdate(),
+        UpdateOfferSeen = NinferOfferSeenForSettings,
+        SecondaryActionLabelGet = NinferSecondaryActionLabelForSettings,
+        SecondaryActionClickGet = OpenNinferMuseReleasePage,
+        Offer = () => NinferUpdateOfferForSettings(),
         UpdateArrowLit = NinferUpdateArrowLit,
         StatusMemo = NinferUpdateStatusForSettings,
         CurrentVersion = NinferVersionForSettings,
-        ShowUpdateDetail = ShowNinferUpdateDetail,
-        StartUpgrade = NinferUpgrade,
+        ShowUpdateDetail = () => ShowNinferUpdateDetail(),
+        StartUpgrade = () => NinferUpgrade(),
         SkipOffer = NinferSkip,
         UnskipOffer = NinferUnskip,
         RequestCancelUpdate = RequestCancelNinferUpdate,

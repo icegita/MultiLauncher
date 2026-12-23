@@ -115,8 +115,10 @@ internal static partial class SelfTest
                 // DEC-256（2026-12-23）：Seppia 日志 chat+perf 合并成一行 + 折叠态四模块显示完整名 → 再升末位（0.1.15 → 0.1.16）。
                 // DEC-257（2026-12-23）：修 Net.Download 半截包当成功 + Seppia 连败 3 次后的手动下载兜底 + README 四引擎订正 → 再升末位（0.1.16 → 0.1.16.1）。
 
-                Check("版本号 = v0.1.16.1（csproj 0.1.16.1；DEC-257 那批，下载完整性/续传 + Seppia 手动下载兜底 + README 四引擎订正）",
-                    MainForm.VersionTag() == "v0.1.16.1", MainForm.VersionTag());
+                // DEC-259 / DEC-260 / DEC-261（2026-12-23）：Ninfer 三槽（正名 qwen3.8/muse/qwen4）+ 只读引擎铭牌 + 过期定义大扫除 → 成批新功能升一档（0.1.16.1 → 0.1.17）。
+                // DEC-267 / DEC-268（2026-12-23）：Ninfer 行尾更新统一复用原三行更新窗 + Muse 7z 自动整套链（保留打开发布页兜底）→ 升一档发版（0.1.17 → 0.1.18）。
+                Check("版本号 = v0.1.18（csproj 0.1.18；DEC-267/268 那批，Ninfer 行尾更新复用原更新窗 + Muse 自动 7z 整套链）",
+                    MainForm.VersionTag() == "v0.1.18", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——

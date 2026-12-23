@@ -44,6 +44,41 @@ public partial class MainForm
         TriggerOpenCheck(View(k));
     }
 
+    readonly Dictionary<string, NinferSlotUpdatePane> _ninferSlotPanes = new();
+
+    /// <summary>设置页 Ninfer 某一行更新源的「更新」入口（DEC-267）：打开本槽专属的三行更新窗（<see cref="NinferSlotUpdatePane"/>），
+    /// 写死本行槽位、不读主界面下拉。窗是非模态且 owner 设为设置窗（同一扇 <see cref="UpdateForm"/>、同一套进度条与详情弹窗），
+    /// 因此天然浮在模态设置窗之上，点一次就有一处看得见的反馈。</summary>
+    internal void OpenNinferSlotUpdateWindow(string slotEngine, Func<string?>? urlFromBox = null, IWin32Window? owner = null)
+    {
+        var slot = NinferIni.NormalizeEngine(slotEngine);
+        if (NinferUpdateRouteFor(slot).Length == 0) return;
+        owner ??= this;
+        if (!_ninferSlotPanes.TryGetValue(slot, out var pane))
+        {
+            pane = new NinferSlotUpdatePane(this, slot, urlFromBox);
+            _ninferSlotPanes[slot] = pane;
+        }
+        else pane.ReadUrl = urlFromBox;
+
+        string winKey = pane.Key;
+        if (_updateForms.TryGetValue(winKey, out var f) && !f.IsDisposed)
+        {
+            if (!f.Visible) f.Show(owner);
+            f.Activate(); f.BringToFront();
+        }
+        else
+        {
+            f = new UpdateForm(this, pane);
+            CenterOverOwner(f, owner);
+            _updateForms[winKey] = f;
+            f.FormClosed += (_, _) => { if (_updateForms.TryGetValue(winKey, out var cur) && ReferenceEquals(cur, f)) _updateForms.Remove(winKey); };
+            f.Show(owner);
+        }
+        // 行尾这一击 = 查一次本槽（先把框里当前 URL 存进该槽键）；正在忙则不叠第二轮（窗照常弹出并置前）
+        if (!pane.UpdateBusy()) pane.CheckUpdateNow();
+    }
+
     /// <summary>开窗收尾的那一下（DEC-109 收口成一处，自检可干跑）：忙 / 这一会话探到过就不叠。</summary>
     void TriggerOpenCheck(MainForm.ModuleView v)
     {

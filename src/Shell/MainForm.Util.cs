@@ -228,7 +228,7 @@ public partial class MainForm
     }
 
     // 设置页负责的那批字段（其余字段归主界面持有，别互相覆盖）
-    static void CopySettingsWindowFields(Settings from, Settings to)
+    internal static void CopySettingsWindowFields(Settings from, Settings to)
     {
         to.Root = from.Root;
         to.StrataUpdateUrl = from.StrataUpdateUrl;      // DEC-110④：三节的「更新源」都归设置页（Strata 以前写死在代码里）
@@ -264,9 +264,11 @@ public partial class MainForm
         // —— Ninfer（DEC-096）：设置页 Ninfer 节负责的那一批；段级格子（args 里那些）不走这条路 ——
         to.EnableNinfer = from.EnableNinfer;
         to.NinferDir = from.NinferDir;
-        to.NinferDirMain = from.NinferDirMain;      // 2026-12-19：新主线引擎目录（engine = main 的段用它）
+        to.NinferDirMain = from.NinferDirMain;      // DEC-259：engine = muse（及旧写 main）引擎目录（原 main 槽沿用此存储键）
+        to.NinferDirQwen = from.NinferDirQwen;      // DEC-259 / DEC-262：Qwen4 专属引擎目录（engine = qwen4 的段用它，兼容旧写 qwen）
         to.NinferUpdateUrl = from.NinferUpdateUrl;
-        to.NinferMainUpdateUrl = from.NinferMainUpdateUrl;   // 2026-12-19：新主线引擎的更新源（zip 直链；空 = 不检查）
+        to.NinferMainUpdateUrl = from.NinferMainUpdateUrl;   // Qwen4 zip 整套链更新源
+        to.NinferMuseUpdateUrl = from.NinferMuseUpdateUrl;   // Muse 7z 整套链更新源（DEC-268，留手动打开发布页兜底）
         to.NinferInternalPort = from.NinferInternalPort;
         to.NinferIdleWin = from.NinferIdleWin;
         // DEC-157：这一对升到三模块共用（改名 GpuMutex / GpuWakeWaitSec），落点仍在 [Current]、仍由设置页「通用」那一节管

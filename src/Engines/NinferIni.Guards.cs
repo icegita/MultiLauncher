@@ -74,7 +74,7 @@ internal static partial class NinferIni
     /// <summary>按**段级 engine** 取 KV 精度下拉项表（win = 旧五档，main = 补回 rk4v4 那六档）。
     /// 校验白名单不分引擎（<see cref="AllowedKvDtypes"/> 九档照旧）。</summary>
     public static string[] KvDtypesForEngine(string engine) =>
-        string.Equals((engine ?? "").Trim(), EngineMain, StringComparison.OrdinalIgnoreCase) ? KvChoicesMain : KvChoices;
+        IsNonRingEngine(engine) ? KvChoicesMain : KvChoices;
 
     /// <summary>设备池（--kv-capacity）旧环引擎三档；&lt;17920 与 auto 一律拒绝启动（ValueProblem 那一条）。
     /// 新主线引擎不认这三档（它要求 kv-capacity ≥ max-context，容量跟着上下文走），见 <see cref="ValueProblem"/> 的 main 分支。</summary>
@@ -90,7 +90,7 @@ internal static partial class NinferIni
     /// <summary>旧环引擎（engine = win，缺省）的起前上限（原型对照表点名的两档数值护栏）。
     /// 返回值 = null 表示没问题，否则是给用户看的那一句（拒绝启动，不放行）。
     /// 新主线引擎走 <see cref="ArgvProblem"/> 的 main 分支（少一条 max-shared-prefixes）。</summary>
-    internal static string? ArgvProblemWin(IReadOnlyList<string> tokens) => ArgvProblem(EngineWin, tokens);
+    internal static string? ArgvProblemWin(IReadOnlyList<string> tokens) => ArgvProblem(EngineQwen38, tokens);
 
     /// <summary>按段级 engine 分派的 argv 层护栏（2026-12-19）。
     /// · win = 原样（预填充 ≤4,096 / 主机缓存 ≤16,384 / 共享前缀只认 0）；
@@ -106,7 +106,7 @@ internal static partial class NinferIni
         if (host is not null && double.TryParse(host, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var hk) && hk > 16384)
             return $"主机缓存 {host} MiB 大于 16,384：256K 以内实测无收益、纯吃内存。";
-        if (string.Equals((engine ?? "").Trim(), EngineMain, StringComparison.OrdinalIgnoreCase)) return null;
+        if (IsNonRingEngine(engine)) return null;
         var shared = FlagValue(tokens, "max-shared-prefixes");
         if (shared is not null && shared != "0")
             return $"共享前缀上限写了 {shared}：这条环只认 0 —— 非 0 会让超池题面逐字节重发，把实例打砖（此后全部 503）。";
@@ -119,7 +119,7 @@ internal static partial class NinferIni
     /// 「上下文 &gt; 设备池」（`MainForm.CtxVsPoolProblem` + <see cref="HostPages"/> 那条页数不等式）。</summary>
     internal static string? KvCapacityVsContextProblem(string engine, string? maxContext, string? kvCapacity)
     {
-        if (!string.Equals((engine ?? "").Trim(), EngineMain, StringComparison.OrdinalIgnoreCase)) return null;
+        if (!IsNonRingEngine(engine)) return null;
         // 任一格留空 / 写了 auto / 读不成整数 = 这条不判（口径同 DEC-067：判不了就别拿猜出来的数拒绝启动）
         if (!long.TryParse((maxContext ?? "").Trim(), out var c) || !long.TryParse((kvCapacity ?? "").Trim(), out var p)) return null;
         if (c <= 0 || p <= 0 || p >= c) return null;
@@ -135,7 +135,7 @@ internal static partial class NinferIni
     /// 只判 engine = main：旧环那一代没见引擎拒这对组合，判据一字不动。</summary>
     internal static string? ThinkingConflictProblem(string engine, IReadOnlyList<string> tokens)
     {
-        if (!string.Equals((engine ?? "").Trim(), EngineMain, StringComparison.OrdinalIgnoreCase)) return null;
+        if (!IsNonRingEngine(engine)) return null;
         if (!HasFlag(tokens, "no-thinking")) return null;
         var effort = FlagValue(tokens, "default-reasoning-effort");
         if (effort is null || effort.Trim().Length == 0) return null;
@@ -154,11 +154,11 @@ internal static partial class NinferIni
     /// <paramref name="engine"/> = 这一段归哪套引擎（2026-12-19）：win（缺省）走旧环那套判据一字未改；
     /// main = 新主线引擎，`kv-capacity` 不再是"设备池三档"（容量跟着 max-context 走、允许 auto），
     /// 共享前缀上限也不再只认 0（见 <see cref="ArgvProblem"/>）。</summary>
-    internal static string? ValueProblem(string flag, string value, string backend, string engine = EngineWin)
+    internal static string? ValueProblem(string flag, string value, string backend, string engine = EngineQwen38)
     {
         var v = (value ?? "").Trim();
         if (v.Length == 0) return null;                     // 留空 = 不写这枚旗标 = 引擎默认
-        bool main = string.Equals((engine ?? "").Trim(), EngineMain, StringComparison.OrdinalIgnoreCase);
+        bool main = IsNonRingEngine(engine);
         switch (flag)
         {
             case "max-context":
@@ -196,19 +196,24 @@ internal static partial class NinferIni
                     return flag + " 得是个数（或留空 = 不写）";
                 // DEC-088 批复：原「只读」那批改判成格子，**护栏只换时机不换结论** ——
                 // 这三档上限从"界面上打不开"改成"起前拒绝并说明"（对照表 WIN 那一张的最后一行）。
+                // DEC-261：这三条的理由全写在旧环上（超池逐字节重发 / 这条环 57K 丢埋针 / 主机缓存环上无收益），
+                // 旧判据按 `backend == BackendWin` 判而 backend 恒 WIN，误伤无环的 muse / qwen4；现统一改按 `!main`（仅 win 旧环槽判）。
                 if (flag == "max-shared-prefixes" && !main && num != 0)
                     return "共享前缀上限只认 0：非 0 会让超池题面逐字节重发，把实例打砖（此后全部 503）。";
-                if (backend == BackendWin && flag == "prefill-chunk" && num > 4096)
+                if (!main && flag == "prefill-chunk" && num > 4096)
                     return "分块预填充不能大于 4,096：这条环实测会在 57K 题面丢埋针（两个独立进程各复现一次）。";
-                if (backend == BackendWin && flag == "host-kv-mib" && num > 16384)
+                if (!main && flag == "host-kv-mib" && num > 16384)
                     return "主机缓存不能大于 16,384 MiB：256K 以内实测无收益、纯吃内存。";
                 return null;
             case "kv-dtype":
                 return AllowedKvDtypes.Any(t => string.Equals(t, v, StringComparison.OrdinalIgnoreCase))
                     ? null : "KV 精度只能是 " + string.Join(" / ", AllowedKvDtypes);
             case "spec":
-                return WinSpecs.Any(t => string.Equals(t, v, StringComparison.OrdinalIgnoreCase))
-                    ? null : "投机方式只能是 " + string.Join(" / ", WinSpecs) +
+                // DEC-261：无环两槽（muse / qwen4，ninfer-all）按引擎 --help 放七档（含 none 关投机）；
+                // win 旧环槽仍只认 dflash2 / mtp。
+                var specs = IsNonRingEngine(engine) ? NonRingSpecs : WinSpecs;
+                return specs.Any(t => string.Equals(t, v, StringComparison.OrdinalIgnoreCase))
+                    ? null : "投机方式只能是 " + string.Join(" / ", specs) +
                              "（件里没那个头 = 引擎 FATAL missing component，几秒就退）";
             default: return null;
         }
@@ -225,6 +230,8 @@ internal static partial class NinferIni
     /// 本机 2026-10-17 就是用 `--spec mtp --draft-tokens 12` 跑通的（见 D:\infer-engine\调优记录-Coder390-LynnStyle.md）。
     /// 白名单只挡"填错名字这一档"，件里真没有那个头仍由引擎自己 FATAL missing component 秒退。</summary>
     internal static readonly string[] WinSpecs = { "dflash2", "mtp" };
+    /// <summary>非环两槽（muse / qwen4）的投机方式白名单：照 ninfer-all `--help` 原文 `--spec none|mtp|dmtp|dflash|dflash2|dspark|dspine`（DEC-261）。</summary>
+    internal static readonly string[] NonRingSpecs = { "none", "mtp", "dmtp", "dflash", "dflash2", "dspark", "dspine" };
 
     /// <summary>「swift 件 × 行粒度 KV = 静默答错」这条护栏（上游禁忌文档点名的两条硬判据之一）。
     /// 行粒度 = rk* 那一族与 fp8/int8 那几档量化；k8v4/bf16 不算。</summary>

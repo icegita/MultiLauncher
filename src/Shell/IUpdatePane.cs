@@ -10,8 +10,8 @@ namespace MultiLauncher;
 ///
 /// 成员清单 = 施工前逐处核过的 `_v.xxx` 调用点全集（DEC-202 §4.4 那 13 项 + `Key`）。
 /// 加成员前先问：窗真的读它吗？模块表能不能不表态？</summary>
-/// <summary>内置下载多次失败后的手动下载兜底（直链 + 校验值；null = 这一面不启用）。</summary>
-internal sealed record ManualDownloadInfo(string Url, long Size, string Sha256, string FileName, int Failures);
+/// <summary>手动安装入口（Ready = 探到远端版本、可按摘要装本地包）；连败达到阈值时另带直链与校验值。</summary>
+internal sealed record ManualDownloadInfo(string Url, long Size, string Sha256, string FileName, int Failures, bool Ready);
 
 internal interface IUpdatePane
 {
@@ -49,8 +49,16 @@ internal interface IUpdatePane
     /// <summary>窗里那枚小 X（只有下载/解压那两档给取消，DEC-055）。</summary>
     void RequestCancelUpdate();
 
-    /// <summary>内置下载连续失败多次后的手动下载兜底信息；默认 null = 这一面不出面（目前只有 Seppia 给）。</summary>
+    /// <summary>手动安装入口信息（常驻；连败多次时另带直链与校验值）；默认 null = 这一面没有入口（目前只有 Seppia 给）。</summary>
     ManualDownloadInfo? ManualDownload() => null;
     /// <summary>从用户挑的本地包继续安装（复用该链后段的校验/备份/回滚）；默认空操作。</summary>
     void InstallFromLocalFile() { }
+
+    /// <summary>第二行右端按钮在非 offer 状态下的文案覆写（默认 null = 照旧显示「检查更新」）。
+    /// 目前只有 Ninfer 的 muse 在探到上游 Release 后给「打开发布页」手动兜底（点击走 ClickSecondaryAction）。</summary>
+    string? SecondaryActionLabel() => null;
+
+    /// <summary>第二行右端按钮显示为「SecondaryActionLabel 覆写文案」（非「检查更新」也非「查看更新内容」）时的点击动作；
+    /// 默认回退 ShowUpdateDetail（保持 DEC-264 既有行为），Muse 覆写为打开浏览器发布页。</summary>
+    void ClickSecondaryAction() => ShowUpdateDetail();
 }

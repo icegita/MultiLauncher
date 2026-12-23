@@ -52,9 +52,9 @@ public partial class MainForm
     List<ModelEntry> _ninferModels = new();          // 下拉那一路用的缓存（模块表从这儿取）
 
     /// <summary>WIN 侧件路径：段里写绝对路径就用它；只写叶子名（或写的目录换了）就到**这一段自己的引擎目录**里
-    /// 找同名件（2026-12-19 起按段级 engine：win = 「引擎目录」，main = 「新引擎目录」）。
+    /// 找同名件（按段级 engine：qwen3.8 = 「Qwen3.8 引擎目录」，muse = 「Muse 引擎目录」，qwen4 = 「Qwen4 引擎目录」）。
     /// 两个方向都不猜路径之外的东西。</summary>
-    internal static string NinferWinArtifactPath(Settings s, string fileIn, string engine = NinferIni.EngineWin)
+    internal static string NinferWinArtifactPath(Settings s, string fileIn, string engine = NinferIni.EngineQwen38)
     {
         var f = (fileIn ?? "").Trim();
         var dir = NinferDirFor(s, engine);

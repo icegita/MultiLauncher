@@ -420,7 +420,10 @@ internal static partial class SelfTest
     // 2026-11-25（DEC-230 追加：Hy4-Flash 实测不好用、配置已剔除，hy4 那 6 条判据随功能一起删掉 —— 他的原话
     //   「后续没有继续使用 hy4 的想法，相关部分都删掉」）。基线回到 1,203 条，地板 = 1,203 − 49 = 1,154。
     // 2026-12-23 第七轮（Seppia 内置下载连败 3 次后的手动下载兜底 + Net.Download 完整性/续传）：新增 S-24 / S-24b 共 2 条，地板 1,243 → 1,245。
-    internal const int ChecksFloor = 1245;   // 2026-12-23 第六轮（Seppia 日志 chat+perf 合并：SeppiaLogMerger 配对，新增 S-23~S-23e 共 5 条）：
+    // 2026-12-23 DEC-259（Ninfer 三引擎槽（DEC-262 正名 qwen3.8 / muse / qwen4，旧写 win/main/qwen 兼容）：muse 改名自 main，qwen4 独立目录槽，muse/qwen4 不接自动更新链）：
+    //   新增 DEC-259-1~8 共 8 条，基线 1,282 → 1,290（实测 TOTAL 1,290 ALL PASS），地板 = 1,290 − 37 = 1,253。
+    internal const int ChecksFloor = 1268;   // 2026-12-23 第十三轮（DEC-268 Muse 切 7z 自动整套链 +5 条 DEC-268-1~5）：地板 = 1,263 + 5 = 1,268（本轮开发目录自检实测 1,303 ALL PASS）。上轮 1,263：DEC-267 复用原更新窗 +2 条。
+                                             // 2026-12-23 第六轮（Seppia 日志 chat+perf 合并：SeppiaLogMerger 配对，新增 S-23~S-23e 共 5 条）：
                                              //   基线 1,280（1,275 + 5），实测 1,278~1,280 条（GitHub 联网用例会抖 1~2 条），
                                              //   地板沿用「基线减 37」= 1,243。
                                              //   —— 上一轮 DEC-255：基线 1,275，地板 1,238。

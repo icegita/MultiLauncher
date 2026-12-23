@@ -246,19 +246,28 @@ public partial class MainForm
     internal string NinferVersionForSettings(string engine)
     {
         var s0 = _config.Current;
-        if (string.Equals((engine ?? "").Trim(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+        if (NinferIni.IsNonRingEngine(engine))
         {
-            var dirMain = s0.NinferDirMain.Trim();
-            var exeMain = NinferExePathFor(s0, NinferIni.EngineMain);
-            if (exeMain.Length == 0 || !File.Exists(exeMain)) return "引擎不在：" + dirMain;
-            // 记账的那一版优先（升级链写下的 tag + 那支 exe 的 sha）：对上就报 tag，与另两套引擎同一形状；
-            // 对不上（不是这条链装的 / 被人在本机换过）才退到引擎自报的构建串。
-            EnsureNinferMainSha();
-            var recSha = string.Equals(_ninferMainShaPath, exeMain, StringComparison.OrdinalIgnoreCase) ? (_ninferMainShaNow ?? "") : "";
-            if (recSha.Length > 0 && s0.NinferMainInstalledTag.Length > 0
-                && string.Equals(recSha, s0.NinferMainInstalledSha, StringComparison.OrdinalIgnoreCase))
-                return s0.NinferMainInstalledTag;
-            var line = NinferExeVersionLineCached(exeMain);
+            // DEC-268：muse 包内自带 BUILD-INFO.json（version = 上游 Release tag，如 2026-12-23.1），有它优先报它（即时精确），
+            // 没有才回退 --version；qwen4 走 zip 更新链 —— 若本机 exe 的 sha 与链记账一致则报记账 tag，否则回退 --version。
+            var dirLocal = NinferDirFor(s0, engine);
+            var exeLocal = NinferExePathFor(s0, engine);
+            if (exeLocal.Length == 0 || !File.Exists(exeLocal)) return "引擎不在：" + dirLocal;
+            if (NinferUpdateRouteFor(engine) == RouteMuseRelease)
+            {
+                var biVer = MuseBuildInfoVersionAt(dirLocal);
+                if (biVer.Length > 0) return biVer;
+            }
+            if (NinferUpdateRouteFor(engine) == RouteQwen4Zip)
+            {
+                EnsureNinferMainSha();
+                if (s0.NinferMainInstalledTag.Length > 0
+                    && string.Equals(_ninferMainShaPath, exeLocal, StringComparison.OrdinalIgnoreCase)
+                    && (_ninferMainShaNow ?? "").Length > 0
+                    && string.Equals(_ninferMainShaNow, s0.NinferMainInstalledSha, StringComparison.OrdinalIgnoreCase))
+                    return s0.NinferMainInstalledTag;
+            }
+            var line = NinferExeVersionLineCached(exeLocal);
             if (line.Length > 0) return NinferMainVersionText(line);
             return VersionProbeDisabledForTest ? "未读（自检/出图期间不跑引擎 --version）" : "读不到版本（--version 没答）";
         }
@@ -385,7 +394,7 @@ public partial class MainForm
     void EnsureNinferMainSha()
     {
         if (VersionProbeDisabledForTest || _ninferMainShaComputing) return;
-        var exe = NinferExePathFor(_config.Current, NinferIni.EngineMain);
+        var exe = NinferExePathFor(_config.Current, NinferIni.EngineQwen4);
         if (exe.Length == 0 || !File.Exists(exe)) return;
         if (_ninferMainShaNow is not null && string.Equals(_ninferMainShaPath, exe, StringComparison.OrdinalIgnoreCase)) return;
         _ninferMainShaComputing = true;
@@ -433,12 +442,14 @@ public partial class MainForm
     /// <summary>自检那一族（DEC-097④ / DEC-198）断的是 **win 那条链**：这里显式钉 win，
     /// 免得"他当前选中的是哪一段"决定这批用例的红绿（BUG-052 同族；main 那一侧另有
     /// <see cref="NinferVersionTextForTestOf"/>）。</summary>
-    internal string NinferVersionTextForTest => NinferVersionForSettings(NinferIni.EngineWin);
+    internal string NinferVersionTextForTest => NinferVersionForSettings(NinferIni.EngineQwen38);
     internal string NinferVersionTextForTestOf(string engine) => NinferVersionForSettings(engine);
     internal string NinferDirForTest => _config.Current.NinferDir;
     internal void SetNinferDirForTest(string dir) => _config.Current.NinferDir = dir;
     internal string NinferDirMainForTest => _config.Current.NinferDirMain;
     internal void SetNinferDirMainForTest(string dir) => _config.Current.NinferDirMain = dir;
+    internal string NinferDirQwenForTest => _config.Current.NinferDirQwen;
+    internal void SetNinferDirQwenForTest(string dir) => _config.Current.NinferDirQwen = dir;
     internal (string Version, string Sha) NinferWinVersionCacheForTest
         => (_config.Current.NinferWinVersion, _config.Current.NinferWinVersionSha);
     internal void SetNinferWinVersionCacheForTest(string tag, string sha)

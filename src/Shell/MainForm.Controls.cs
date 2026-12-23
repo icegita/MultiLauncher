@@ -14,6 +14,7 @@ public partial class MainForm
     // 装配见 MainForm.Ui.cs / MainForm.UiCards.cs；尺寸一律走 UiTheme.S()。
     // 左栏
     readonly FlatButton _btnOpenWeb = new() { Text = "打开网页" };   // B 段起住参数卡右侧按钮列
+    readonly EngineBadgePanel _badgeNinferEngine = new();              // DEC-260 / BUG-096：Ninfer 页「打开网页」空槽里的只读引擎铭牌（子类自绘文字，不可点）
     readonly FlatButton _btnStartStop = new() { Text = "启动" };
     // 原「运行状态」标题行右侧的 _lblRunState 已删（2026-10-04）：它和下方「状态」键值行是同一串字，
     // 合并后由 _kv["状态"] 承担（字体 8.5pt + 状态色，见 RefreshLamp）。

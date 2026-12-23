@@ -109,16 +109,21 @@ public class Settings
     public string GpuWakeWaitSec { get; set; } = "300";      // DEC-157 起三模块共用：请求从公开口进来时等显存/等冷起的上限（秒；可配到 600，超时回 504）。旧键 NinferWakeWaitSec 由 ParseConfigLines 认一次
     public string GpuMutex { get; set; } = "queue";         // **跨模块**显存互斥处理（DEC-157 起 Strata / llama / Ninfer 三族同一档，旧键 NinferGpuMutex 认一次）：queue 排队等 / reject 直接报错（默认排队等，DEC-083 第 6 条；DEC-097② 起 off 档已退役，旧值由 GpuMutexMode 兜成 queue）
     public string NinferDir { get; set; } = @"D:\infer-engine\engine";  // 旧环引擎目录（段里 engine 缺省 = win：ninfer-serve-89.exe 与两个 27B 件都在这）
-    // 2026-12-19 按模型段选引擎：新主线引擎那一份目录（段里写 `engine = main` 的段用它）。
+    // DEC-259：Muse 槽引擎目录（段里 engine = muse 或旧写 main 的段用它；存储属性名 NinferDirMain 沿用不改）。
     // 目录里放 ninfer-serve.exe 与它依赖的 6 个 DLL（avcodec-62 / avformat-62 / avutil-60 / swresample-6 / swscale-9 / z）
     // —— DLL 只从 exe 所在目录加载，所以壳起它时 WorkingDirectory 也落在这里。
-    public string NinferDirMain { get; set; } = @"D:\infer-engine\engine\main";
+    public string NinferDirMain { get; set; } = @"D:\infer-engine\engine\main";   // DEC-259：engine = muse（及旧写 main）的引擎目录
+    public string NinferDirQwen { get; set; } = @"D:\infer-engine\engine\qwen4";   // DEC-259 / DEC-262：engine = qwen4（旧写 qwen 兼容）的专属引擎目录
     public string NinferUpdateUrl { get; set; } = "https://github.com/1314521gjy/ninfer-fusion-kvmem/releases";
                                                               // WIN 那条更新链的发布页（网页或 api 地址都吃，同 llama 那条）
-    // 2026-12-19：新主线引擎（段里 engine = main）的更新源 —— 上游仓库 `sss-ninfer-4080s`，
-    // Release 里挂 `ninfer-win-x64-cuda13.zip`（exe + 那几个运行库，带 sha256）。网页或 api 地址都吃，同另三条链。
-    // 留空 = 不检查（旧环那条 GitHub 链一个字不改，两条链按段各走各的）。
+    // DEC-264（方案甲）：Qwen4 槽的更新源（存储属性名 NinferMainUpdateUrl 沿用，避免废键）。
+    // 默认上游 `1314521gjy/sss-ninfer-4080s`（zip 整套包，目标目录锁死 NinferDirQwen，只动 qwen4 目录）。
     public string NinferMainUpdateUrl { get; set; } = "https://github.com/1314521gjy/sss-ninfer-4080s";
+    // DEC-264 / DEC-268：Muse 槽的更新源（默认 iamwavecut/ninfer-all）—— 7z 整套自动更新（另保留「打开发布页」手动兜底）。
+    public string NinferMuseUpdateUrl { get; set; } = "https://github.com/iamwavecut/ninfer-all";
+    // DEC-268：Muse 最近一次经本链装上的 tag + exe sha（辅助记账；本机版本展示优先读 BUILD-INFO.json 的 version）
+    public string NinferMuseInstalledTag { get; set; } = "";
+    public string NinferMuseInstalledSha { get; set; } = "";
     // 本机装的是哪一版（DEC-097④ 同一条纪律：有出处才记）：升级成功后写 tag + 那支 exe 的 sha256；
     // 检查时只有"记录的 sha 与现在这支 exe 逐字节相同"才认这个 tag —— 被人在本机换过就按"不是这条链装的"处理。
     public string NinferMainInstalledTag { get; set; } = "";
@@ -141,7 +146,7 @@ public class Settings
     public string NinferSpec { get; set; } = "";                 // --spec（取值按后端各一张）
     public string NinferDraft { get; set; } = "";                // --draft-tokens
     public string NinferMaxTokens { get; set; } = "";            // --default-max-tokens
-    // 2026-12-19 按模型段选引擎：并发数（--max-concurrency）**只有 engine = main 的段有这一格**
+    // 并发数（--max-concurrency）只在无环引擎槽（engine = muse / qwen4，含旧写 main / qwen）的段有界面格；qwen3.8 旧环原样透传。
     //（旧环那代硬拒 mc>1，给格子 = 给陷阱）。名字沿用 WSL 时代退役的那个键（已在 RetiredCurrentKeys 里），
     // 所以它不落 [Current]、只当界面载体。
     public string NinferConcurrency { get; set; } = "";

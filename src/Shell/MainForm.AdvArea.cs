@@ -80,22 +80,23 @@ public partial class MainForm
         AddAdv(_advNinfer, "top-p", _txtNinferTopP, "服务级默认 top-p（--top-p）");
         AddAdv(_advNinfer, "top-k", _txtNinferTopK, "服务级默认 top-k（--top-k）");
         AddAdv(_advNinfer, "presence-penalty", _txtNinferPresence, "服务级默认 presence-penalty（--presence-penalty）");
-        AddAdv(_advNinfer, "投机方式", _txtNinferSpec, "草稿头是哪一路（--spec）。取值 dflash2 / mtp；" +
-            "留空 = 不写这枚；写错 = 引擎 FATAL missing component 几秒就退（起前会校验）");
-        AddAdv(_advNinfer, "投机深度", _txtNinferDraft, "每轮草稿 token 数（--draft-tokens）。常用 4 / 12 两档（起前校验只要求 ≥1 的整数）。" +
-            "温度 0 下改深度会换开放文本的措辞");
-        AddAdv(_advNinfer, "分块预填充", _cboNinferPrefill, "长上下文的分块预填充（--prefill-chunk）。大于 4,096 拒绝启动（实测会丢埋针）");
+        AddAdv(_advNinfer, "投机方式", _txtNinferSpec, "草稿头是哪一路（--spec）。win 旧环取 dflash2 / mtp；" +
+            "muse / qwen4 无环槽取 none / mtp / dmtp / dflash / dflash2 / dspark / dspine。留空 = 不写这枚（起前会校验）");
+        AddAdv(_advNinfer, "投机深度", _txtNinferDraft, "每轮草稿 token 数（--draft-tokens）。起前只要求 ≥1 整数；" +
+            "无环 DFlash-2 在 4090 上常用 4（温度 0 下改深度会换开放文本措辞）");
+        AddAdv(_advNinfer, "分块预填充", _cboNinferPrefill, "长上下文的分块预填充（--prefill-chunk）。" +
+            "qwen3.8 旧环槽大于 4,096 拒绝启动（旧环实测丢埋针）；muse / qwen4 无环槽不吃这条旧环上限");
         // —— 以下 Ninfer 独有 ——
         AddAdv(_advNinfer, "设备池", _cboNinferPool, "显存里的 KV 池（--kv-capacity），64 token = 1 页。" +
-            "只有这三档；auto 与 17,920 以下一律拒绝启动（超池逐字节重发会把实例打砖）");
+            "qwen3.8 旧环槽认三档（拒 auto 与 <17,920）；muse / qwen4 槽要求 ≥ 上下文、允许 auto，下拉只显示当前值，换值改段 ini");
         AddAdv(_advNinfer, "主机缓存", _cboNinferHostKib, "内存里钉住的主机 KV 池（--host-kv-mib）。" +
-            "大于 16,384 拒绝：256K 内实测无收益、纯吃内存");
+            "qwen3.8 旧环槽大于 16,384 拒绝；muse / qwen4 无环槽不受这条旧环上限");
         // 2026-12-19：并发数只在**新主线引擎**（engine = main）的段出面 —— 旧环那代硬拒 mc>1（环只能一序列），
         // 给了格子就是给陷阱；旧段照旧"旗标从段里原样透传、界面不出面"。出面与否由 `_ninferEngine`（换段时刷新）定。
         AddAdv(_advNinfer, "并发数", _txtNinferConcurrency,
-            "同时接几条请求（--max-concurrency）。只在新主线引擎（engine = main）的段出面：旧环那代硬拒 >1。"
+            "同时接几条请求（--max-concurrency）。只在无环引擎（engine = muse / qwen4）的段出面：旧环那代硬拒 >1。"
             + "c 路时 --kv-capacity 要按「单序列上下文 × c」写（512K 两路 = 1048576），显存估算也按 c 路加账",
-            () => string.Equals(_ninferEngine, NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase));
+            () => NinferIni.IsNonRingEngine(_ninferEngine));
         AddAdv(_advNinfer, "输出上限", _txtNinferMaxTokens, "单次回复的 token 上限（--default-max-tokens）；思考 token 也计入。必须 > 0 才会写进命令行");
         _advNinferToggles.Add(("草稿头模式", _swNinferLmHead,
             "勾选 = 剪枝 + Q4 优化草稿头（draft 快、接受率略低）；取消 = 主模型完整 lm-head 出草稿（接受率更高、draft 略慢）。" +

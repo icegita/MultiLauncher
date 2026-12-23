@@ -5,16 +5,11 @@ using System.Text.RegularExpressions;
 
 namespace MultiLauncher;
 
-// Ninfer 新主线引擎（段里 engine = main）的更新链（2026-12-19）。
-// 与旧环那条（只换一支 exe、DLL 一律不动）不同：新引擎是**成套**的（exe + 那几个运行库），
-// 上游是 GitHub 仓库 `1314521gjy/sss-ninfer-4080s`（Release 里挂 `ninfer-win-x64-cuda13.zip`）。
-// 判据与另三条链同形：**按 tag 比版本、按资产的 digest + size 校验**——
-// 不能拿 `--version` 串比：那支 exe 自报 `untagged+unknown`，两代构建是同一句话，比了永远"已是最新"。
-//   · 检查 = 拉 releases 列表 → 挑最新一条带 zip 的 → 与本机装的那一版（记在 ini 的 tag + exe sha 对）比；
-//   · 升级 = 下 zip → 校验 → 停引擎 → 把本机那一套备份到一个新目录 → 白名单覆盖 → 跑一次 `--version` 确认起得来 → 记账。
-// 白名单是硬判据：zip 里只放行 exe 与那几个运行库，别的一律不解、不覆盖。
-// **CUDA / cuBLAS 那几个 DLL 故意不碰**：本机跑的是自己的 CUDA 13.4，包里那份 13.3 是给没装 CUDA 的机器用的 ——
-// 搬过来反而是换掉正在工作的运行库；覆盖完那一步 `--version` 会当场发现起不来并整套回滚。
+// Qwen4 槽（engine = qwen4）的 zip 整套更新链（2026-12-19 建；DEC-264 方案甲正式接回为 Qwen4 专属链）。
+// 上游默认 `1314521gjy/sss-ninfer-4080s`（设置页「Qwen4 更新源」，存储键 NinferMainUpdateUrl），Release 挂 zip（exe + 运行库）。
+// **目标目录硬绑定 `NinferDirFor(s, NinferIni.EngineQwen4)`（= `NinferDirQwen`）**：本文件一律不写 `NinferDirMain`，
+// 从路径上保证这套链碰不到 muse 目录。与 qwen3.8 单换 exe 不同：它是成套换（白名单 exe + av* / sw* / z DLL），
+// 旧的一套先整套备份到 `data\backup\infer-qwen4\`，升级后 `--version` 起不来或异常当场整套回滚。
 public partial class MainForm
 {
     // ---------------- 白名单与包规划（纯函数，自检直接喂名单） ----------------
@@ -64,9 +59,9 @@ public partial class MainForm
     internal static string? NinferMainCheckProblem(Settings s)
     {
         var url = (s.NinferMainUpdateUrl ?? "").Trim();
-        if (url.Length == 0) return "「新引擎更新源」没填 —— 留空 = 不检查";
+        if (url.Length == 0) return "「Qwen4 更新源」没填 —— 留空 = 不检查";
         if (LlamaReleasesApi(url).Length == 0)
-            return "「新引擎更新源」里认不出 GitHub 的 owner/repo：" + url;
+            return "「Qwen4 更新源」里认不出 GitHub 的 owner/repo：" + url;
         return null;
     }
 
@@ -96,10 +91,10 @@ public partial class MainForm
 
     /// <summary>新引擎整套的备份：`data\backup\infer-main\<时间戳>\`（exe 与那几个 DLL 同一次一个目录）。
     /// 单文件那套 `BackupFileTo` 是按文件名轮转的，套不上"一整套" —— 这里按**目录**轮转，留最近 <see cref="NinferBackupKeep"/> 套。</summary>
-    internal static string RealNinferMainBackupDir() => ModuleBackupDir("infer-main");
+    internal static string RealNinferMainBackupDir() => ModuleBackupDir("infer-qwen4");
     internal static string NinferMainBackupDir() => _ninferHomeForTest is null
         ? RealNinferMainBackupDir()
-        : Path.Combine(_ninferHomeForTest, "backups-main");
+        : Path.Combine(_ninferHomeForTest, "backups-qwen4");
 
     internal static int TrimNinferMainBackups()
     {
@@ -144,15 +139,15 @@ public partial class MainForm
         if (NinferMainCheckProblem(s) is { } bad)
         {
             ClearNinferOffer();
-            SetNinferInfo("未配置新引擎更新源", UiTheme.TextMuted);
+            SetNinferInfo("未配置 Qwen4 更新源", UiTheme.TextMuted);
             LogN("检查新引擎更新没做：" + bad);
             return;
         }
-        var exe = NinferExePathFor(s, NinferIni.EngineMain);
+        var exe = NinferExePathFor(s, NinferIni.EngineQwen4);
         if (exe.Length == 0 || !File.Exists(exe))
         {
             SetNinferInfo("检查失败", System.Drawing.Color.Firebrick);
-            LogN("检查新引擎更新失败：新引擎目录里找不到 ninfer-serve.exe（" + s.NinferDirMain + "）");
+            LogN("检查 Qwen4 更新失败：Qwen4 目录里找不到 ninfer-serve.exe（" + NinferDirFor(s, NinferIni.EngineQwen4) + "）");
             return;
         }
         var api = LlamaReleasesApi(s.NinferMainUpdateUrl);
@@ -160,7 +155,7 @@ public partial class MainForm
         _ninferCancelWanted = false;      // 上一次异常退出留下的 true 会让这次在第一个分块就自我取消
         ClearNinferOffer();
         PokeUpdateUi();
-        LogN($"$ 检查新引擎更新: {api}");
+        LogN($"$ 检查 Qwen4 更新: {api}");
         _ = Task.Run(() =>
         {
             var tmp = Path.Combine(TempDir(), "ninfer-main-releases.json");
@@ -215,7 +210,7 @@ public partial class MainForm
                 UiPost(() =>
                 {
                     if (IsDisposed) return;
-                    _ninferRemoteEngine = NinferIni.EngineMain;
+                    _ninferRemoteEngine = NinferIni.EngineQwen4;
                     _ninferRemoteTag = rel.Tag;
                     _ninferRemoteNotes = rel.Notes;
                     _ninferRemoteUrl = rel.Url;
@@ -285,11 +280,16 @@ public partial class MainForm
             return;
         }
         var s = _config.Current;
-        var exe = NinferExePathFor(s, NinferIni.EngineMain);
+        if (!string.Equals(_ninferRemoteEngine, NinferIni.EngineQwen4, StringComparison.OrdinalIgnoreCase))
+        {
+            LogN("Qwen4 zip 链拒绝升级：报价不属于 qwen4 槽（" + _ninferRemoteEngine + "）");
+            return;
+        }
+        var exe = NinferExePathFor(s, NinferIni.EngineQwen4);
         if (exe.Length == 0 || !File.Exists(exe))
         {
-            LogN("升级没开始：新引擎目录里找不到 ninfer-serve.exe（" + s.NinferDirMain + "）");
-            Toast.Show(this, "新引擎目录不对，没法升级", Toast.Kind.Error);
+            LogN("升级没开始：Qwen4 目录里找不到 ninfer-serve.exe（" + NinferDirFor(s, NinferIni.EngineQwen4) + "）");
+            Toast.Show(this, "Qwen4 引擎目录不对，没法升级", Toast.Kind.Error);
             return;
         }
         // DEC-061：流程里要用的远端信息先取快照 —— ClearNinferOffer 之后还要用它说话
@@ -299,7 +299,7 @@ public partial class MainForm
         _ninferUpdating = true;
         _ninferCancelWanted = false;
         PokeUpdateUi();
-        LogN($"$ 开始升级新主线引擎 → {newTag}（只换 {asset} 里白名单那一套；旧的一套先备份）");
+        LogN($"$ 开始升级 Qwen4 引擎 → {newTag}（只换 {asset} 里白名单那一套；旧的一套先备份）");
         _ = Task.Run(() =>
         {
             string? stage = null;
@@ -381,7 +381,7 @@ public partial class MainForm
                 var newSha = SafeNinferSha(exe);
                 if (newSha.Length == 0) LogN("新 exe 的 sha256 没算出来：「版本」那一行会按引擎自报的构建串显示，升级本身已经完成");
                 var kept = DisplayDataPath(backupDir);
-                LogN($"新主线引擎已换到 {newTag}（旧的一套在 {kept}；exe 与那几个 DLL 整套一起换）。");
+                LogN($"Qwen4 引擎已换到 {newTag}（旧的一套在 {kept}；exe 与那几个 DLL 整套一起换）。");
                 UiPost(() =>
                 {
                     if (newSha.Length > 0)
@@ -391,7 +391,7 @@ public partial class MainForm
                         RememberNinferMainVersion(newTag, newSha);      // 「版本」那行从此报 tag，不再报「未知构建」
                     }
                     SetNinferInfo("已升级到 " + newTag, System.Drawing.Color.Green);
-                    Toast.Show(this, "新主线引擎已升级到 " + newTag, Toast.Kind.Ok);
+                    Toast.Show(this, "Qwen4 引擎已升级到 " + newTag, Toast.Kind.Ok);
                     ClearNinferOffer();
                     RefreshModels(NinferKey);       // 只重扫 Ninfer（DEC-097⑤）
                 });
@@ -399,7 +399,7 @@ public partial class MainForm
             catch (Exception ex)
             {
                 LogN("升级新引擎出错: " + ex.Message + (backupDir.Length > 0
-                    ? "（旧的一套在 " + DisplayDataPath(backupDir) + "，要是起不来就手工拷回新引擎目录）" : ""));
+                    ? "（旧的一套在 " + DisplayDataPath(backupDir) + "，要是起不来就手工拷回 Qwen4 目录）" : ""));
                 if (backupDir.Length > 0)
                 {
                     try { RollbackNinferMain(Path.GetDirectoryName(exe)!, backupDir, written); } catch { /* 上面那句已经把备份落点交代清楚 */ }

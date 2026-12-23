@@ -101,6 +101,10 @@ public partial class MainForm
         var advLine = new HairLine { LineColor = UiTheme.Border, Backdrop = UiTheme.Card, Visible = false };
         card.Controls.Add(advLine);
         card.Controls.Add(_btnOpenWeb);
+        // DEC-260 / BUG-096：Ninfer 页「打开网页」那格放只读引擎铭牌（EngineBadgePanel 子类自绘，圆角底框之上直接出字）。
+        _badgeNinferEngine.Font = _fSmall;
+        RefreshNinferEngineBadge();
+        card.Controls.Add(_badgeNinferEngine);
         card.Controls.Add(_btnAdv);
         _advHost.BackColor = UiTheme.Card;
         card.Controls.Add(_advHost);
@@ -164,6 +168,12 @@ public partial class MainForm
             // 只把按钮藏起来，「高级」仍在下面那一格（不占位的话 Ninfer 页两枚按钮整体上浮、与另两页对不齐）。
             if (ActiveView.WebButtonShown) { _btnOpenWeb.Visible = true; _btnOpenWeb.SetBounds(CardPad + content - sideW, CardPad, sideW, RowH); }
             else { _btnOpenWeb.Visible = false; _btnOpenWeb.SetBounds(-2000, -2000, sideW, RowH); }
+            // DEC-260：只有 Ninfer 页把引擎铭牌摆进这一格（Strata / llama 显示「打开网页」，Seppia 维持原空位不变）。
+            RefreshNinferEngineBadge();
+            if (!ActiveView.WebButtonShown && string.Equals(ActiveView.Key, NinferKey, StringComparison.Ordinal))
+                _badgeNinferEngine.SetBounds(CardPad + content - sideW, CardPad, sideW, RowH);
+            else
+                _badgeNinferEngine.SetBounds(-2000, -2000, sideW, RowH);
             _btnAdv.SetBounds(CardPad + content - sideW, CardPad + RowH + RowGap, sideW, RowH);
 
             int rowsBottom = CardPad + RowH * 2 + RowGap;

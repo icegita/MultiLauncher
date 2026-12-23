@@ -10,18 +10,28 @@ public partial class MainForm
 {
     // ---------------- 检查 ----------------
 
-    internal void NinferCheckUpdate()
+    internal void NinferCheckUpdate(string? engineOverride = null)
     {
         // 同 WSL 链那道闸的口径（DEC-109 顺手补齐）：测试态一个字都不做 —— 这条检查会拉 nvidia-smi、
         // 发起一次真实下载、还读一遍 1.5 GB 的 exe；自检/出图台一律不许有这些副作用（DEC-097⑥ 那条老规矩）。
         if (VersionProbeDisabledForTest) { LogN("测试态：不真查更新（自检/出图台）"); return; }
-        // 2026-12-19 按段选引擎：这条链只认 `ninfer-serve-89.exe`（一支 exe 一个资产），
-        // 新主线引擎（engine = main）走另一条链（设置页的 zip 直链，见 MainForm.UpdateNinferMain.cs）——
-        // 硬跑会把主线 exe 换成旧环那一支（静默降级），所以这里按段分派，旧链本段一个字未改。
-        if (string.Equals(NinferEngineOfCurrentSelection(), NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
+        // DEC-264 / DEC-268：按当前段所属槽走三条独立更新源各自的链，绝不串槽覆盖：
+        //   qwen3.8（缺省）→ 本文件旧环单 exe 链；qwen4 → zip 整套链（只动 NinferDirQwen）；muse → 7z 整套链（只动 NinferDirMain，可手动打开发布页）。
+        var curEngine = engineOverride is null ? NinferEngineOfCurrentSelection() : NinferIni.NormalizeEngine(engineOverride);
+        switch (NinferUpdateRouteFor(curEngine))
         {
-            NinferCheckUpdateMain();
-            return;
+            case RouteQwen4Zip:
+                NinferCheckUpdateMain();
+                return;
+            case RouteMuseRelease:
+                NinferCheckUpdateMuse();
+                return;
+            case RouteRingExe:
+                break;   // 继续走下面旧环单 exe 链（原代码未改）
+            default:
+                SetNinferInfo("本地管理", System.Drawing.Color.Gray);
+                LogN($"engine={curEngine} 未识别槽位，不检查更新（目录 {NinferDirFor(_config.Current, curEngine)}）。");
+                return;
         }
         if (_ninferUpdating) return;
         var s = _config.Current;
@@ -97,7 +107,7 @@ public partial class MainForm
             {
                 if (IsDisposed) return;
                 AdoptNinferLocal(localTag, localSha);
-                _ninferRemoteEngine = NinferIni.EngineWin;      // 2026-12-19：报价归哪套引擎（换段后旧报价不许再亮）
+                _ninferRemoteEngine = NinferIni.EngineQwen38;      // 2026-12-19：报价归哪套引擎（换段后旧报价不许再亮）
                 _ninferRemoteTag = rel.Tag;
                 _ninferRemoteNotes = rel.Notes;
                 _ninferRemoteUrl = rel.Url;
@@ -119,13 +129,13 @@ public partial class MainForm
 
     // ---------------- 那一窗要读的三样（与 Strata / llama 同一形状，同一个 UpdateForm） ----------------
 
-    internal UpdateOffer NinferUpdateOfferForSettings()
+    internal UpdateOffer NinferUpdateOfferForSettings(string? slotOverride = null)
     {
-        // DEC-106：没有 offer 也要把**忙态的阶段名**带出去 —— WSL 那条链的"检查中/重编中"也要让第三行说得出来；
-        // 空串时第三行退回既有那句"正在查询最新发布…"（WIN 链检查那一段，与之前一字不差）。
+        // DEC-106：没有 offer 也要把**忙态的阶段名**带出去 —— 空串时第三行退回既有那句"正在查询最新发布…"（WIN 链检查那一段）。
         // 2026-12-19 按段选引擎：报价归**探到它的那一套引擎**（`_ninferRemoteEngine`）—— 换段之后
         // 另一套引擎的旧报价不许亮（连左栏那枚小箭头也不许亮），要升就按新段再查一次。
-        var engine = NinferEngineOfCurrentSelection();
+        // DEC-267：slotOverride 给设置页按槽开的更新窗传固定槽；null = 照旧跟主界面当前选中段走。
+        var engine = slotOverride is null ? NinferEngineOfCurrentSelection() : NinferIni.NormalizeEngine(slotOverride);
         if (_ninferRemoteTag.Length == 0 || (!_ninferHasUpdate && !_ninferSkippedShown)
             || !string.Equals(_ninferRemoteEngine, engine, StringComparison.OrdinalIgnoreCase))
             return new UpdateOffer(false, "", "", "跳过", _ninferPhase, _ninferFrac, false);
@@ -154,6 +164,7 @@ public partial class MainForm
 
     void ClearNinferOffer()
     {
+        _museRemoteVolumes = new List<MuseVolumeInfo>();
         _ninferHasUpdate = false; _ninferSkippedShown = false;
         _ninferRemoteEngine = "";
         _ninferRemoteTag = _ninferRemoteNotes = _ninferRemoteUrl = _ninferRemoteAssetName = _ninferRemotePublished = _ninferRemoteSha256 = "";
@@ -185,12 +196,18 @@ public partial class MainForm
         PokeUpdateUi();
     }
 
-    internal void ShowNinferUpdateDetail()
+    internal void ShowNinferUpdateDetail(string? slotOverride = null)
     {
+        var slot = slotOverride is null ? NinferEngineOfCurrentSelection() : NinferIni.NormalizeEngine(slotOverride);
         if (_ninferRemoteTag.Length == 0) { LogN("还没有远端版本信息，请先点「检查更新」。"); return; }
         var notes = _ninferRemoteNotes.Length > 0 ? _ninferRemoteNotes : "（这次发布没有写更新说明）";
-        var res = Dialogs.UpdateDetailDialog(this, _ninferRemoteTag, NinferVersionForSettings(), notes);
-        if (res == DialogResult.Yes) NinferUpgrade();
+        // Muse 手动兜底：详情说明顶部附上发布页地址（第二行「打开发布页」按钮在无报价时另走 ClickSecondaryAction）
+        if (slot == NinferIni.EngineMuse && _museReleasePageUrl.Length > 0)
+            notes = "手动下载发布页（兜底）：" + _museReleasePageUrl + "\n\n" + notes;
+        // owner 取当前活动窗：从设置页模态上的更新窗点「查看更新内容」时，详情框居中压在活动窗上，不跑到后台主窗后面（DEC-267）
+        var owner = Form.ActiveForm is { IsDisposed: false } af ? af : this;
+        var res = Dialogs.UpdateDetailDialog(owner, _ninferRemoteTag, NinferVersionForSettings(slot), notes);
+        if (res == DialogResult.Yes) NinferUpgrade(slot);
         else if (res == DialogResult.Ignore) NinferSkip();
     }
 
@@ -210,6 +227,8 @@ public partial class MainForm
         if (_ninferRemoteTag.Length == 0) return;
         _config.Current.NinferSkipVersion = "";
         SaveConfig(commitParams: false);
+        // DEC-267：与 Strata UnskipCurrentVersion 对齐 —— 取消跳过后立刻把报价翻成可升级（否则更新窗还停在「取消跳过」）
+        _ninferHasUpdate = true; _ninferSkippedShown = false;
         SetNinferInfo($"已取消对 {_ninferRemoteTag} 的跳过", System.Drawing.Color.Green);
         LogN($"已取消对 {_ninferRemoteTag} 的跳过：现在点「更新」就能升级。");
         Toast.Show(this, "已取消对 " + _ninferRemoteTag + " 的跳过，点「更新」即可升级", Toast.Kind.Ok);
@@ -219,20 +238,40 @@ public partial class MainForm
     // DEC-138（D-7）：次序改过一次 —— 以前"停服务"排在最前，于是下载失败 / 取消 / 校验不过那三条收手路上
     // 服务已经被停了，而注释还写着"本机零影响"。现在停服务落在**校验通过之后**，前面那三条真的一个字都没动。
 
-    internal void NinferUpgrade()
+    internal void NinferUpgrade(string? engineOverride = null)
     {
         if (_ninferUpdating) return;
-        // 2026-12-19 按段选引擎：新主线引擎的报价走另一条链（整套换 exe + DLL，见 MainForm.UpdateNinferMain.cs）。
-        // 判据认**报价归谁**而不是"当前段是谁"：探到之后换了段也不会把另一套引擎的 upgrade 跑成这一套。
-        if (string.Equals(_ninferRemoteEngine, NinferIni.EngineMain, StringComparison.OrdinalIgnoreCase))
-        {
-            NinferUpgradeMain();
-            return;
-        }
+        // DEC-264 / DEC-268：升级严格按报价归属槽（_ninferRemoteEngine）执行；若调用方指定了目标槽（设置页行按钮），
+        // 报价不属于该槽一律拒绝 —— 绝不拿别槽报价去覆盖当前行目录。Muse 走 7z 整套链（MainForm.UpdateNinferMuse.cs）。
+        var targetSlot = engineOverride is null ? "" : NinferIni.NormalizeEngine(engineOverride);
         if (_ninferRemoteTag.Length == 0 || _ninferRemoteUrl.Length == 0)
         {
             LogN("还没有可升级的版本：先点「检查更新」。");
             Toast.Show(this, "先检查更新，探到新版本才谈升级", Toast.Kind.Info);
+            return;
+        }
+        var remoteSlot = NinferIni.NormalizeEngine(_ninferRemoteEngine);
+        var remoteRoute = NinferUpdateRouteFor(remoteSlot);
+        if (targetSlot.Length > 0 && remoteSlot != targetSlot)
+        {
+            LogN($"升级已拦下：报价属于 {remoteSlot}，但按钮目标槽是 {targetSlot}（不串槽替换）。");
+            Toast.Show(this, "更新报价与目标引擎槽不一致，已拒绝执行", Toast.Kind.Warn);
+            return;
+        }
+        if (remoteRoute == RouteQwen4Zip && string.Equals(remoteSlot, NinferIni.EngineQwen4, StringComparison.OrdinalIgnoreCase))
+        {
+            NinferUpgradeMain();
+            return;
+        }
+        if (remoteRoute == RouteMuseRelease && string.Equals(remoteSlot, NinferIni.EngineMuse, StringComparison.OrdinalIgnoreCase))
+        {
+            NinferUpgradeMuse();
+            return;
+        }
+        if (remoteRoute != RouteRingExe)
+        {
+            LogN($"报价归属槽 {remoteSlot} 不走自动替换，已拒绝执行。");
+            Toast.Show(this, "该引擎槽不支持在此自动替换，请按对应更新方式处理", Toast.Kind.Info);
             return;
         }
         var s = _config.Current;
