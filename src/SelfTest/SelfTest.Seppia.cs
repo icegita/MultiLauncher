@@ -418,5 +418,28 @@ internal static partial class SelfTest
             }
         }
         finally { MainForm.UseTempSeppiaHomeForTest(curHome); }
+
+        // S-24：内置下载连败多次后的手动下载兜底（阈值、tag 归属、直链与校验值齐全）
+        Check("S-24 手动下载兜底阈值与 tag 归属：同版本连败才累计，换版本从 1 计，未满 3 次 / 错 tag / 空 url 不出面",
+            MainForm.SeppiaManualDownloadAfterFails == 3
+            && MainForm.SeppiaFailCountAfter(0, "v0.8.2", "v0.8.3") == 1
+            && MainForm.SeppiaFailCountAfter(1, "v0.8.3", "v0.8.3") == 2
+            && MainForm.SeppiaFailCountAfter(2, "v0.8.3", "v0.8.3") == 3
+            && MainForm.SeppiaFailCountAfter(5, "v0.8.3", "v0.8.4") == 1
+            && MainForm.SeppiaManualInfoFor(2, "v0.8.3", "v0.8.3", "https://x/a.zip", 100, "abc", "a.zip") is null
+            && MainForm.SeppiaManualInfoFor(3, "v0.8.3", "v0.8.2", "https://x/a.zip", 100, "abc", "a.zip") is null
+            && MainForm.SeppiaManualInfoFor(3, "v0.8.3", "v0.8.3", "", 100, "abc", "a.zip") is null,
+            "阈值=3 / 同 tag 累计 / 换 tag 重计 / 边界不出面");
+
+        var mi = MainForm.SeppiaManualInfoFor(3, "v0.8.3", "v0.8.3",
+            "https://github.com/sfumato-ai/seppia/releases/download/v0.8.3/seppia-windows-x86_64-cu134.zip",
+            820697463, "14821e1e5f01cf777b140ae40d303fdc0c219b78c002ac09db966a7549636f4f",
+            "seppia-windows-x86_64-cu134.zip");
+        Check("S-24b 兜底信息带齐 GitHub 永久直链、体积、sha256 与失败次数（不贴 302 后的临时签名地址）",
+            mi is not null && mi.Failures == 3 && mi.Size == 820697463
+            && mi.Url.Contains("github.com/sfumato-ai/seppia/releases/download/v0.8.3/")
+            && mi.Sha256 == "14821e1e5f01cf777b140ae40d303fdc0c219b78c002ac09db966a7549636f4f"
+            && mi.FileName == "seppia-windows-x86_64-cu134.zip",
+            mi?.ToString() ?? "null");
     }
 }

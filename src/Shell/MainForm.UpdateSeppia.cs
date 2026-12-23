@@ -314,6 +314,8 @@ public partial class MainForm
                 UiPost(() =>
                 {
                     if (IsDisposed) return;
+                    if (!string.Equals(_seppiaFailTag, rel.Tag, StringComparison.OrdinalIgnoreCase))
+                        ClearSeppiaFailures();
                     _seppiaRemoteTag = rel.Tag;
                     _seppiaRemoteNotes = rel.Notes;
                     _seppiaRemoteUrl = rel.Url;
@@ -409,9 +411,6 @@ public partial class MainForm
         LogP($"$ 开始升级 Seppia → {newTag}（{asset}；旧的一套先备份到 data\\backup\\seppia-exe）");
         _ = Task.Run(() =>
         {
-            string? stage = null;
-            string backupDir = "";
-            var written = new List<string>();
             var zip = Path.Combine(TempDir(), "seppia-update.zip");
             try
             {
@@ -423,7 +422,7 @@ public partial class MainForm
                 {
                     try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 半截包删不掉也绝不覆盖 */ }
                     if (_seppiaCancelWanted) { LogP("已取消 Seppia 更新（半截包已删，本机一点没碰）"); SetSeppiaInfo("已取消", UiTheme.TextMuted); }
-                    else { LogP("下载失败: " + derr); SetSeppiaInfo("下载失败", System.Drawing.Color.Firebrick); }
+                    else { LogP("下载失败: " + derr); SetSeppiaInfo("下载失败", System.Drawing.Color.Firebrick); NoteSeppiaDownloadFailure("下载失败: " + derr); }
                     return;
                 }
                 if (!Net.VerifyDownload(zip, wantSize, wantSha, out var verr))
@@ -432,101 +431,117 @@ public partial class MainForm
                     LogP("校验没过，已删掉刚下载的包：" + verr);
                     SetSeppiaInfo("校验没过，没升级", System.Drawing.Color.Firebrick);
                     UiPost(() => Toast.Show(this, "校验没过，没有升级：" + verr, Toast.Kind.Error));
+                    NoteSeppiaDownloadFailure(verr);
                     return;
                 }
                 ReportSeppiaProgress("校验通过（sha256 与 release 资产 digest 一致）", -1);
-                // 先按 zip 中央目录算计划：白名单外不落盘；缺 bin/seppia.exe 拒；有 .. 拒
-                SeppiaPackagePlan plan;
-                try
-                {
-                    using var za = ZipFile.OpenRead(zip);
-                    plan = PlanSeppiaPackage(za.Entries.Select(e => e.FullName));
-                }
-                catch (Exception ex) { LogP("读包失败: " + ex.Message); SetSeppiaInfo("包不能用，没升级", System.Drawing.Color.Firebrick); return; }
-                if (plan.Error.Length > 0)
-                {
-                    LogP("升级没开始（包不能用）：" + plan.Error);
-                    SetSeppiaInfo("包不能用，没升级", System.Drawing.Color.Firebrick);
-                    return;
-                }
-                stage = Path.Combine(TempDir(), "seppia-upgrade-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-                Directory.CreateDirectory(stage);
-                if (!ExtractWithProgress(zip, stage, (i, n) => ReportSeppiaProgress("解压", (double)i / n), () => _seppiaCancelWanted))
-                {
-                    LogP("已取消 Seppia 更新（只删临时解压目录，本机一点没碰）");
-                    SetSeppiaInfo("已取消", UiTheme.TextMuted);
-                    return;
-                }
-                if (!File.Exists(Path.Combine(stage, "bin", "seppia.exe")))
-                {
-                    LogP("解压完了但找不到 bin/seppia.exe（包结构不认识）：" + stage);
-                    SetSeppiaInfo("更新没完成", System.Drawing.Color.Firebrick);
-                    return;
-                }
-                // 校验过了才停引擎（前面任何收手路本机一个字都没动）
-                if (SeppiaRunning)
-                {
-                    LogP("校验过了：现在停掉 Seppia 引擎，然后才备份旧的一套与覆盖。");
-                    UiPost(StopSeppiaServer);
-                }
-                if (!WaitSeppiaProcessGone(TimeSpan.FromSeconds(30)))
-                {
-                    LogP("升级停在这里：Seppia 引擎停不下来（进程还在），本机没动。先手动停掉再试。");
-                    SetSeppiaInfo("停不下来，没升级", System.Drawing.Color.Firebrick);
-                    return;
-                }
-                backupDir = Path.Combine(SeppiaExeBackupDir(), DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-                var backed = BackupSeppiaBin(dir, backupDir);
-                var trimmed = TrimSeppiaExeBackups();
-                LogP($"旧的一套已备份到 {DisplayDataPath(backupDir)}（{backed} 个文件" +
-                     (trimmed > 0 ? $"；这一格超出 {SeppiaExeBackupKeep} 套，已收掉最旧的 {trimmed} 套" : "") + "）");
-                ReportSeppiaProgress("覆盖 bin 与许可文件", -1);
-                foreach (var (_, rel) in plan.Files)
-                {
-                    var src = Path.Combine(stage, rel.Replace('/', Path.DirectorySeparatorChar));
-                    if (!File.Exists(src)) { LogP("包里那条解出来不见了：" + rel); SetSeppiaInfo("更新没完成", System.Drawing.Color.Firebrick); return; }
-                    var dst = Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar));
-                    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                    if (!File.Exists(dst)) written.Add(dst);
-                    File.Copy(src, dst, overwrite: true);
-                }
-                var nowLine = ProbeExeVersionLine(exe);
-                if (nowLine.Length == 0)
-                {
-                    RollbackSeppia(dir, backupDir, written);
-                    LogP($"换完起不来（--version 没答）：已从 {DisplayDataPath(backupDir)} 整套回滚");
-                    SetSeppiaInfo("新引擎起不来，已回滚", System.Drawing.Color.Firebrick);
-                    UiPost(() => Toast.Show(this, "新 Seppia 起不来，已回滚到旧的一套", Toast.Kind.Error));
-                    return;
-                }
-                var kept = DisplayDataPath(backupDir);
-                LogP($"Seppia 已升级到 {newTag}（旧的一套在 {kept}；bin 与许可文件整套一起换，新版本自报 {nowLine}）");
-                UiPost(() =>
-                {
-                    SetSeppiaInfo("已升级到 " + newTag, System.Drawing.Color.Green);
-                    Toast.Show(this, "Seppia 已升级到 " + newTag, Toast.Kind.Ok);
-                    ClearSeppiaOffer();
-                    RefreshModels(SeppiaKey);
-                    RefreshVersions();
-                });
-            }
-            catch (Exception ex)
-            {
-                LogP("升级 Seppia 出错: " + ex.Message + (backupDir.Length > 0
-                    ? "（旧的一套在 " + DisplayDataPath(backupDir) + "，要是起不来就手工拷回）" : ""));
-                if (backupDir.Length > 0)
-                {
-                    try { RollbackSeppia(dir, backupDir, written); } catch { /* 日志已交代备份落点 */ }
-                }
-                SetSeppiaInfo("升级出错", System.Drawing.Color.Firebrick);
+                ApplySeppiaZip(zip, newTag);
             }
             finally
             {
                 try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 半截包删不掉不影响结论 */ }
-                CleanupStagingDir(stage);
                 FinishSeppia();
             }
         });
+    }
+
+    /// <summary>zip 已下载并校验过：解包计划 → 停引擎 → 整套备份 → 覆盖 bin 与许可 → --version 探测 → 失败回滚。
+    /// 不删 zip（内置下载那份临时包由 SeppiaUpgrade 收尾删；用户挑的本地包一个字不动）。</summary>
+    void ApplySeppiaZip(string zip, string newTag)
+    {
+        string stage = "", backupDir = "";
+        var written = new List<string>();
+        var dir = (_config.Current.SeppiaDir ?? "").Trim();
+        var exe = SeppiaExePath(_config.Current);
+        try
+        {
+            // 先按 zip 中央目录算计划：白名单外不落盘；缺 bin/seppia.exe 拒；有 .. 拒
+            SeppiaPackagePlan plan;
+            try
+            {
+                using var za = ZipFile.OpenRead(zip);
+                plan = PlanSeppiaPackage(za.Entries.Select(e => e.FullName));
+            }
+            catch (Exception ex) { LogP("读包失败: " + ex.Message); SetSeppiaInfo("包不能用，没升级", System.Drawing.Color.Firebrick); return; }
+            if (plan.Error.Length > 0)
+            {
+                LogP("升级没开始（包不能用）：" + plan.Error);
+                SetSeppiaInfo("包不能用，没升级", System.Drawing.Color.Firebrick);
+                return;
+            }
+            stage = Path.Combine(TempDir(), "seppia-upgrade-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            Directory.CreateDirectory(stage);
+            if (!ExtractWithProgress(zip, stage, (i, n) => ReportSeppiaProgress("解压", (double)i / n), () => _seppiaCancelWanted))
+            {
+                LogP("已取消 Seppia 更新（只删临时解压目录，本机一点没碰）");
+                SetSeppiaInfo("已取消", UiTheme.TextMuted);
+                return;
+            }
+            if (!File.Exists(Path.Combine(stage, "bin", "seppia.exe")))
+            {
+                LogP("解压完了但找不到 bin/seppia.exe（包结构不认识）：" + stage);
+                SetSeppiaInfo("更新没完成", System.Drawing.Color.Firebrick);
+                return;
+            }
+            // 校验过了才停引擎（前面任何收手路本机一个字都没动）
+            if (SeppiaRunning)
+            {
+                LogP("校验过了：现在停掉 Seppia 引擎，然后才备份旧的一套与覆盖。");
+                UiPost(StopSeppiaServer);
+            }
+            if (!WaitSeppiaProcessGone(TimeSpan.FromSeconds(30)))
+            {
+                LogP("升级停在这里：Seppia 引擎停不下来（进程还在），本机没动。先手动停掉再试。");
+                SetSeppiaInfo("停不下来，没升级", System.Drawing.Color.Firebrick);
+                return;
+            }
+            backupDir = Path.Combine(SeppiaExeBackupDir(), DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            var backed = BackupSeppiaBin(dir, backupDir);
+            var trimmed = TrimSeppiaExeBackups();
+            LogP($"旧的一套已备份到 {DisplayDataPath(backupDir)}（{backed} 个文件" +
+                 (trimmed > 0 ? $"；这一格超出 {SeppiaExeBackupKeep} 套，已收掉最旧的 {trimmed} 套" : "") + "）");
+            ReportSeppiaProgress("覆盖 bin 与许可文件", -1);
+            foreach (var (_, rel) in plan.Files)
+            {
+                var src = Path.Combine(stage, rel.Replace('/', Path.DirectorySeparatorChar));
+                if (!File.Exists(src)) { LogP("包里那条解出来不见了：" + rel); SetSeppiaInfo("更新没完成", System.Drawing.Color.Firebrick); return; }
+                var dst = Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                if (!File.Exists(dst)) written.Add(dst);
+                File.Copy(src, dst, overwrite: true);
+            }
+            var nowLine = ProbeExeVersionLine(exe);
+            if (nowLine.Length == 0)
+            {
+                RollbackSeppia(dir, backupDir, written);
+                LogP($"换完起不来（--version 没答）：已从 {DisplayDataPath(backupDir)} 整套回滚");
+                SetSeppiaInfo("新引擎起不来，已回滚", System.Drawing.Color.Firebrick);
+                UiPost(() => Toast.Show(this, "新 Seppia 起不来，已回滚到旧的一套", Toast.Kind.Error));
+                return;
+            }
+            var kept = DisplayDataPath(backupDir);
+            LogP($"Seppia 已升级到 {newTag}（旧的一套在 {kept}；bin 与许可文件整套一起换，新版本自报 {nowLine}）");
+            ClearSeppiaFailures();
+            UiPost(() =>
+            {
+                SetSeppiaInfo("已升级到 " + newTag, System.Drawing.Color.Green);
+                Toast.Show(this, "Seppia 已升级到 " + newTag, Toast.Kind.Ok);
+                ClearSeppiaOffer();
+                RefreshModels(SeppiaKey);
+                RefreshVersions();
+            });
+        }
+        catch (Exception ex)
+        {
+            LogP("升级 Seppia 出错: " + ex.Message + (backupDir.Length > 0
+                ? "（旧的一套在 " + DisplayDataPath(backupDir) + "，要是起不来就手工拷回）" : ""));
+            if (backupDir.Length > 0)
+            {
+                try { RollbackSeppia(dir, backupDir, written); } catch { /* 日志已交代备份落点 */ }
+            }
+            SetSeppiaInfo("升级出错", System.Drawing.Color.Firebrick);
+        }
+        finally { CleanupStagingDir(stage); }
     }
 
     // ---------------- 引擎回退（设置页「引擎回退 · 恢复…」） ----------------

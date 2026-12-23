@@ -113,9 +113,10 @@ internal static partial class SelfTest
                 // DEC-254（2026-12-23）：Seppia 界面日志整理（perf 按需显示 token 数 + tok/s）→ 再升末位（0.1.13 → 0.1.14）。
                 // DEC-255（2026-12-23）：Seppia 状态栏接入（/metrics 取数 + 日志累加平均 + MTP 接受率按设置值算百分比）→ 再升末位（0.1.14 → 0.1.15）。
                 // DEC-256（2026-12-23）：Seppia 日志 chat+perf 合并成一行 + 折叠态四模块显示完整名 → 再升末位（0.1.15 → 0.1.16）。
+                // DEC-257（2026-12-23）：修 Net.Download 半截包当成功 + Seppia 连败 3 次后的手动下载兜底 + README 四引擎订正 → 再升末位（0.1.16 → 0.1.16.1）。
 
-                Check("版本号 = v0.1.16（csproj 0.1.16；DEC-256 那批，Seppia 日志 chat+perf 合并 + 折叠态四全名）",
-                    MainForm.VersionTag() == "v0.1.16", MainForm.VersionTag());
+                Check("版本号 = v0.1.16.1（csproj 0.1.16.1；DEC-257 那批，下载完整性/续传 + Seppia 手动下载兜底 + README 四引擎订正）",
+                    MainForm.VersionTag() == "v0.1.16.1", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——

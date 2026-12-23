@@ -10,6 +10,9 @@ namespace MultiLauncher;
 ///
 /// 成员清单 = 施工前逐处核过的 `_v.xxx` 调用点全集（DEC-202 §4.4 那 13 项 + `Key`）。
 /// 加成员前先问：窗真的读它吗？模块表能不能不表态？</summary>
+/// <summary>内置下载多次失败后的手动下载兜底（直链 + 校验值；null = 这一面不启用）。</summary>
+internal sealed record ManualDownloadInfo(string Url, long Size, string Sha256, string FileName, int Failures);
+
 internal interface IUpdatePane
 {
     /// <summary>窗口字典的键与日志里的身份（模块 = 模块键；本程序 = "app"）。</summary>
@@ -45,4 +48,9 @@ internal interface IUpdatePane
     void UnskipOffer();
     /// <summary>窗里那枚小 X（只有下载/解压那两档给取消，DEC-055）。</summary>
     void RequestCancelUpdate();
+
+    /// <summary>内置下载连续失败多次后的手动下载兜底信息；默认 null = 这一面不出面（目前只有 Seppia 给）。</summary>
+    ManualDownloadInfo? ManualDownload() => null;
+    /// <summary>从用户挑的本地包继续安装（复用该链后段的校验/备份/回滚）；默认空操作。</summary>
+    void InstallFromLocalFile() { }
 }

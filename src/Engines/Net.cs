@@ -19,87 +19,137 @@ internal static class Net
         return c;
     }
 
-    // 下载 url 到 dest；成功返回 true。失败时 error 里带两条后端各自的失败原因。
-    // onProgress(已下字节, 总字节)：总长拿不到时传 0（调用方按"不确定"画）。DEC-054 给更新进度条用。
-    // cancel：DEC-055 的「取消」——每块搬运前问一次；取消后**不再**退到 Python 重试（那是用户主动停的，不是网络失败）。
+    // 下载 url 到 dest；成功返回 true，且**实际字节数与 Content-Length 逐字节对上**才算成功。
+    // 中途断流（代理截断、连接被重置）不再当成"下完了"：保留半截包，按 Range 续传，最多重试 3 轮；
+    // .NET HttpClient（schannel）试一轮，不行退 Python（OpenSSL，本机对 GitHub 更稳）续传。
+    // 失败时 error 带各后端原因，半截包一律删掉。onProgress(已下字节, 总字节)，总长拿不到时传 0。
+    // cancel：DEC-055 的「取消」——每块搬运前问一次；取消后**不重试、不退后端**，直接删半截包。
     public static bool Download(string url, string dest, string venvPython, out string error,
                                 Action<long, long>? onProgress = null, Func<bool>? cancel = null)
+    {
+        error = "";
+        long done = 0, total = 0;
+        var notes = new List<string>();
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            if (cancel is not null && cancel()) { error = "已取消"; TryDelete(dest); return false; }
+            bool isHttp = attempt == 0;
+            if (!isHttp && !File.Exists(venvPython)) break;
+            long before = done;
+            bool ok = isHttp
+                ? TryHttp(url, dest, onProgress, cancel, ref done, ref total, out var e)
+                : TryPython(url, dest, venvPython, onProgress, cancel, ref done, ref total, out e);
+            if (cancel is not null && cancel()) { error = "已取消"; TryDelete(dest); return false; }
+            if (ok && (total <= 0 || done == total)) return true;
+            notes.Add((isHttp ? "HttpClient" : "python") + ": " + e);
+            // 没进展 / 拿不到总长 / 已下过头 = 没法续传，删掉半截包从头再来
+            if (done <= before || total <= 0 || done >= total)
+            {
+                done = 0; total = 0; TryDelete(dest);
+                continue;
+            }
+            if (attempt < 3) Thread.Sleep(300);   // 半截包留着，下一轮 Range: bytes=<done>- 续传
+        }
+        error = string.Join(" | ", notes);
+        TryDelete(dest);
+        return false;
+    }
+
+    static bool TryHttp(string url, string dest, Action<long, long>? onProgress, Func<bool>? cancel,
+                        ref long done, ref long total, out string error)
     {
         error = "";
         bool cancelled = false;
         try
         {
-            using var resp = Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
+            long start = done;
+            var req = new HttpRequestMessage(HttpMethod.Get, url);
+            if (start > 0 && total > 0) req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(start, null);
+            using var resp = Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
             resp.EnsureSuccessStatusCode();
-            long total = resp.Content.Headers.ContentLength ?? 0;
+            bool append = resp.StatusCode == System.Net.HttpStatusCode.PartialContent && start > 0;
+            long chunk = resp.Content.Headers.ContentLength ?? 0;
+            if (chunk > 0) total = append ? start + chunk : chunk;
+            if (!append) done = 0;
             using var src = resp.Content.ReadAsStream();
-            using var file = File.Create(dest);
-            Pump(src, file, total, onProgress, cancel, ref cancelled);
-            return true;
+            using var file = new FileStream(dest, append ? FileMode.Append : FileMode.Create, FileAccess.Write);
+            done = Pump(src, file, done, total, onProgress, cancel, ref cancelled);
+            if (total > 0 && done != total)
+                error = $"只拿到 {done}/{total} 字节（连接被中途截断）";
+            return error.Length == 0;
         }
-        catch (OperationCanceledException) { cancelled = true; }
-        catch (Exception ex)
-        {
-            error = "HttpClient: " + ex.Message;
-        }
-        if (cancelled) { error = "已取消"; TryDelete(dest); return false; }
+        catch (OperationCanceledException) { cancelled = true; error = "已取消"; }
+        catch (Exception ex) { error = ex.Message; }
+        if (cancelled) throw new OperationCanceledException();
+        // 异常中断时文件里已经落盘的那部分才是真实进度，下一轮按它续传，不能少也不能多
+        if (File.Exists(dest)) done = new FileInfo(dest).Length;
+        return false;
+    }
 
-        if (File.Exists(venvPython))
+    static bool TryPython(string url, string dest, string venvPython, Action<long, long>? onProgress,
+                          Func<bool>? cancel, ref long done, ref long total, out string error)
+    {
+        error = "";
+        bool cancelled = false;
+        try
         {
-            try
+            var script = Path.Combine(Path.GetDirectoryName(dest) ?? Path.GetTempPath(), "strata-launcher-net.py");
+            File.WriteAllText(script, PythonScript, new UTF8Encoding(false));
+            var psi = new ProcessStartInfo(venvPython)
             {
-                var script = Path.Combine(Path.GetDirectoryName(dest) ?? Path.GetTempPath(), "strata-launcher-net.py");
-                File.WriteAllText(script, PythonScript, new UTF8Encoding(false));
-                var psi = new ProcessStartInfo(venvPython)
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            psi.ArgumentList.Add(script);
+            psi.ArgumentList.Add(url);
+            psi.ArgumentList.Add(dest);
+            psi.ArgumentList.Add(done.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            psi.ArgumentList.Add(total.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            using var p = Process.Start(psi)!;
+            // stderr 要**并发**抽：串行等它会和 stdout 互相把管道卡住（子进程写满 stderr 缓冲区就停在
+            // 下一行 print 上，父进程又停在 ReadLine 上 → 更新流程永久挂住，_updating 再没人清）。
+            var errTask = p.StandardError.ReadToEndAsync();
+            var rest = new StringBuilder();
+            long got = done, len = total;
+            string? line;
+            while ((line = p.StandardOutput.ReadLine()) is not null)
+            {
+                // Python 侧每 0.5 秒报一行 "PROGRESS <done> <total>"（total 未知时 0）
+                if (line.StartsWith("PROGRESS ", StringComparison.Ordinal))
                 {
-                    UseShellExecute = false, CreateNoWindow = true,
-                    RedirectStandardOutput = true, RedirectStandardError = true,
-                };
-                psi.ArgumentList.Add(script);
-                psi.ArgumentList.Add(url);
-                psi.ArgumentList.Add(dest);
-                using var p = Process.Start(psi)!;
-                // stderr 要**并发**抽：串行等它会和 stdout 互相把管道卡住（子进程写满 stderr 缓冲区就停在
-                // 下一行 print 上，父进程又停在 ReadLine 上 → 更新流程永久挂住，_updating 再没人清）。
-                var errTask = p.StandardError.ReadToEndAsync();
-                var rest = new StringBuilder();
-                string? line;
-                while ((line = p.StandardOutput.ReadLine()) is not null)
-                {
-                    // Python 侧每 0.5 秒报一行 "PROGRESS <done> <total>"（total 未知时 0）
-                    if (line.StartsWith("PROGRESS ", StringComparison.Ordinal))
+                    var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length == 3 && long.TryParse(parts[1], out var d) && long.TryParse(parts[2], out var t))
                     {
-                        var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                        if (parts.Length == 3 && long.TryParse(parts[1], out var done) && long.TryParse(parts[2], out var tot))
-                            Report(onProgress, done, tot);
-                        if (cancel is not null && cancel())
-                        {
-                            // 用户取消：杀掉 Python 子进程、删掉半截文件，别把它当「网络失败」再报一遍
-                            try { p.Kill(true); } catch { /* 已经退了 */ }
-                            cancelled = true;
-                            break;
-                        }
-                        continue;
+                        got = d; len = t;
+                        Report(onProgress, got, len);
                     }
-                    rest.Append(line).AppendLine();
+                    if (cancel is not null && cancel())
+                    {
+                        // 用户取消：杀掉 Python 子进程、删掉半截文件，别把它当「网络失败」再报一遍
+                        try { p.Kill(true); } catch { /* 已经退了 */ }
+                        cancelled = true;
+                        break;
+                    }
+                    continue;
                 }
-                var stdout = rest.ToString();
-                string stderr;
-                try { stderr = errTask.Wait(3000) ? errTask.Result : "（stderr 读取超时）"; }
-                catch { stderr = ""; }
-                p.WaitForExit();
-                // DEC-055 的口径「取消不当成网络失败、也不再退到另一条后端重试」以前只在 HttpClient 分支落了，
-                // Python 兜底这条漏了：取消既不报「已取消」、也不删半截包，成败只由退出码决定（最坏会被判成下载成功）。
-                if (cancelled) { error = "已取消"; TryDelete(dest); return false; }
-                if (p.ExitCode == 0 && File.Exists(dest) && new FileInfo(dest).Length > 0)
-                    return true;
-                error += " | python: " + (stderr.Trim().Length > 0 ? stderr.Trim() : stdout.Trim());
+                rest.Append(line).AppendLine();
             }
-            catch (Exception ex)
-            {
-                error += " | python: " + ex.Message;
-            }
+            var stdout = rest.ToString();
+            string stderr;
+            try { stderr = errTask.Wait(3000) ? errTask.Result : "（stderr 读取超时）"; }
+            catch { stderr = ""; }
+            p.WaitForExit();
+            if (cancelled) throw new OperationCanceledException();
+            done = got; total = len;
+            if (p.ExitCode == 0 && File.Exists(dest) && (total <= 0 || done == total)) return true;
+            error = stderr.Trim().Length > 0 ? stderr.Trim() : stdout.Trim();
+            if (error.Length == 0) error = $"只拿到 {done}/{total} 字节（退出码 {p.ExitCode}）";
         }
+        catch (OperationCanceledException) { cancelled = true; error = "已取消"; }
+        catch (Exception ex) { error = ex.Message; }
+        if (cancelled) throw new OperationCanceledException();
+        // 异常中断时文件里已经落盘的那部分才是真实进度，下一轮按它续传，不能少也不能多
+        if (File.Exists(dest)) done = new FileInfo(dest).Length;
         return false;
     }
 
@@ -167,11 +217,12 @@ internal static class Net
         catch (Exception ex) { error = "校验读不到文件：" + ex.Message; return false; }
     }
 
-    // 分块搬运并按 ~2% 或 200ms 一次报进度（回调可能来自后台线程，调用方自己 marshal）
-    static void Pump(Stream src, Stream file, long total, Action<long, long>? onProgress, Func<bool>? cancel, ref bool cancelled)
+    // 分块搬运并按 ~2% 或 200ms 一次报进度（回调可能来自后台线程，调用方自己 marshal）；返回累计已下字节数
+    static long Pump(Stream src, Stream file, long start, long total, Action<long, long>? onProgress,
+                     Func<bool>? cancel, ref bool cancelled)
     {
         var buf = new byte[1 << 16];
-        long done = 0;
+        long done = start;
         DateTime last = DateTime.MinValue;
         int n;
         while ((n = src.Read(buf, 0, buf.Length)) > 0)
@@ -188,6 +239,7 @@ internal static class Net
             }
         }
         Report(onProgress, done, total);
+        return done;
     }
 
     static void Report(Action<long, long>? onProgress, long done, long total)
@@ -198,20 +250,34 @@ internal static class Net
 
     const string PythonScript = @"import sys, time, urllib.request
 url, dest = sys.argv[1], sys.argv[2]
+start = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+total = int(sys.argv[4]) if len(sys.argv) > 4 else 0
 req = urllib.request.Request(url, headers={'User-Agent': 'MultiLauncher'})
-with urllib.request.urlopen(req, timeout=180) as r, open(dest, 'wb') as f:
-    total = int(r.headers.get('Content-Length') or 0)
-    done, last = 0, 0.0
-    while True:
-        chunk = r.read(1 << 16)
-        if not chunk:
-            break
-        f.write(chunk)
-        done += len(chunk)
-        now = time.time()
-        if now - last >= 0.5:
-            last = now
-            print('PROGRESS', done, total, flush=True)
-print('PROGRESS', done, total, flush=True)
+if start > 0 and total > 0:
+    req.add_header('Range', 'bytes=%d-' % start)
+with urllib.request.urlopen(req, timeout=180) as r:
+    append = r.status == 206 and start > 0
+    if not append:
+        start = 0
+    clen = int(r.headers.get('Content-Length') or 0)
+    if clen > 0:
+        total = start + clen
+    done, last = start, 0.0
+    try:
+        with open(dest, 'ab' if append else 'wb') as f:
+            while True:
+                chunk = r.read(1 << 16)
+                if not chunk:
+                    break
+                f.write(chunk)
+                done += len(chunk)
+                now = time.time()
+                if now - last >= 0.5:
+                    last = now
+                    print('PROGRESS', done, total, flush=True)
+    finally:
+        print('PROGRESS', done, total, flush=True)
+if total > 0 and done != total:
+    sys.exit(2)
 ";
 }

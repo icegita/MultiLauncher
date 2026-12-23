@@ -159,6 +159,9 @@ public partial class MainForm
         /// 读口给窗、写口落 `MultiLauncher.ini` 的 `SyncEngineOnUpgrade`。</summary>
         public Func<bool>? EngineSyncGet { get; init; }
         public Action<bool>? EngineSyncSet { get; init; }
+        /// <summary>内置下载连续失败后的手动下载兜底（目前只有 Seppia 给）；null = 更新窗不出面。</summary>
+        public Func<ManualDownloadInfo?>? ManualDownloadGet { get; init; }
+        public Action? InstallFromLocalFile { get; init; }
         public required Action ShowUpdateDetail { get; init; }
         public required Action StartUpgrade { get; init; }
         public required Action SkipOffer { get; init; }
@@ -215,6 +218,8 @@ public partial class MainForm
             get => EngineSyncGet?.Invoke() ?? true;
             set => EngineSyncSet?.Invoke(value);
         }
+        ManualDownloadInfo? IUpdatePane.ManualDownload() => ManualDownloadGet?.Invoke();
+        void IUpdatePane.InstallFromLocalFile() => InstallFromLocalFile?.Invoke();
         void IUpdatePane.CheckUpdateNow() => CheckUpdateNow();
         void IUpdatePane.ShowUpdateDetail() => ShowUpdateDetail();
         void IUpdatePane.StartUpgrade() => StartUpgrade();
@@ -683,6 +688,8 @@ public partial class MainForm
         CurrentVersion = SeppiaVersionForSettings,
         ShowUpdateDetail = ShowSeppiaUpdateDetail,
         StartUpgrade = SeppiaUpgrade,
+        ManualDownloadGet = SeppiaManualDownloadInfo,
+        InstallFromLocalFile = SeppiaInstallFromLocalFile,
         SkipOffer = SeppiaSkip,
         UnskipOffer = SeppiaUnskip,
         RequestCancelUpdate = RequestCancelSeppiaUpdate,

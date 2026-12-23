@@ -24,6 +24,11 @@ internal sealed class UpdateForm : Form
     readonly IUpdatePane _v;
     readonly Label _grp, _verTitle, _ver, _actTitle, _status, _phase;
     readonly FlatButton _btnSkip, _btnDetail, _btnUpgrade, _btnClose;
+    // 内置下载连续失败多次后的手动下载兜底（只在 _v.ManualDownload() 非 null 时出面；前三行摆位一字不动）
+    readonly Panel _manual;
+    readonly Label _manualTitle, _manualSize, _manualHint;
+    readonly TextBox _manualUrl, _manualSha;
+    readonly FlatButton _btnLocal;
     readonly ThinProgress _bar;
     readonly TinyX _x;
     /// <summary>DEC-232：第三行那枚「同时更新引擎」（只有 Strata 那面会给 <c>HasEngineOption = true</c>）。
@@ -35,7 +40,7 @@ internal sealed class UpdateForm : Form
     readonly HairLine _h1, _h2, _h3;   // 行间一条、行间一条、页脚前一条（与设置窗/弹窗同一口径）
     // 2026-12-16：WSL 那一行的控件随 WSL 小窗一起删除。
     // 意图值：窗没显示时 Control.Visible 恒 false（这个坑本项目一天踩过三次），自检与出图一律读这四个
-    bool _skipShown, _detailShown, _upgradeShown, _barShown, _xShown;
+    bool _skipShown, _detailShown, _upgradeShown, _barShown, _xShown, _manualShown;
     Action? _refresh;                   // 挂进 MainForm 的刷新广播（关窗时摘掉）
 
     const int PadX = 18, LabelW = 92, RowH = 44, Gap = 10;
@@ -96,10 +101,20 @@ internal sealed class UpdateForm : Form
         _btnClose = Secondary("关闭");
         _btnClose.Click += (_, _) => Close();
 
+        _manual = new Panel { BackColor = UiTheme.Window, Visible = false };
+        _manualTitle = MkLabel("", 9.5f, UiTheme.Brand, bold: true);
+        _manualUrl = MkRoBox();
+        _manualSize = MkLabel("", 8.5f, UiTheme.TextMuted);
+        _manualSha = MkRoBox();
+        _manualHint = MkLabel("", 8.5f, UiTheme.TextMuted);
+        _btnLocal = Secondary("从本地包安装…");
+        _btnLocal.Click += (_, _) => _v.InstallFromLocalFile();
+        _manual.Controls.AddRange(new Control[] { _manualTitle, _manualUrl, _manualSize, _manualSha, _manualHint, _btnLocal });
+
         _row1.Controls.AddRange(new Control[] { _verTitle, _ver, _btnSkip });
         _row2.Controls.AddRange(new Control[] { _actTitle, _status, _btnDetail });
         _row3.Controls.AddRange(new Control[] { _bar, _x, _phase, _chkEngine, _btnUpgrade });
-        Controls.AddRange(new Control[] { _grp, _row1, _h1, _row2, _h2, _row3, _h3, _btnClose });
+        Controls.AddRange(new Control[] { _grp, _row1, _h1, _row2, _h2, _row3, _h3, _manual, _btnClose });
 
         // 语义全部沿用设置页那三枚（同一批 MainForm 出口，不另写一套流程）
         _btnSkip.Click += (_, _) => { if (_btnSkip.Text == "跳过") Skip(); else Unskip(); };
@@ -127,6 +142,13 @@ internal sealed class UpdateForm : Form
 
     Panel MkRow() => new() { BackColor = UiTheme.Window };
 
+    TextBox MkRoBox() => new()
+    {
+        ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = UiTheme.Window,
+        ForeColor = UiTheme.Text, Font = new Font("Microsoft YaHei UI", 8.5f),
+        AutoSize = false, WordWrap = false, TabStop = false,
+    };
+
     FlatButton Secondary(string text) => new()
     {
         Text = text, Backdrop = UiTheme.Window, FillColor = UiTheme.Input,
@@ -145,7 +167,7 @@ internal sealed class UpdateForm : Form
 
         // DEC-061：按钮宽度要在**定位之前**定好。以前放在末尾，「跳过」→「取消跳过」、「检查更新」→「查看更新内容」
         // 这种变宽的字，第一次摆位用的是旧宽度 → 右端超出内缩边距，要等下一次广播重排才自愈（状态文字的最大宽同理）。
-        foreach (var b in new[] { _btnSkip, _btnDetail, _btnUpgrade, _btnClose }) b.Width = W(b.Text);
+        foreach (var b in new[] { _btnSkip, _btnDetail, _btnUpgrade, _btnLocal, _btnClose }) b.Width = W(b.Text);
 
         _grp.Location = new Point(pad, UiTheme.S(this, 13));
         void PlaceRow(Panel row, int y, bool visible)
@@ -192,9 +214,24 @@ internal sealed class UpdateForm : Form
         // 第三行收起时不再画页脚那条线——第二行下面那条已经够了，画两条会挤成一道双线
         int footTop = _row3.Visible ? _row3.Bottom : _row2.Bottom + UiTheme.S(this, 10);
         // 三模块同一扇窗、没有第二段 —— 页脚直接跟第三行走。
-        _h3.Visible = _row3.Visible;
+        _h3.Visible = _row3.Visible || _manualShown;
         _h3.SetBounds(pad, footTop + UiTheme.S(this, 10), ClientSize.Width - pad * 2, 1);
-        _btnClose.SetBounds(right - _btnClose.Width, _h3.Bottom + UiTheme.S(this, 10), _btnClose.Width, _btnClose.Height);
+        int nextY = _h3.Bottom + UiTheme.S(this, 10);
+        int fullW = ClientSize.Width - pad * 2;
+        _manual.Visible = _manualShown;
+        if (_manualShown)
+        {
+            _manual.SetBounds(0, nextY, ClientSize.Width, UiTheme.S(this, 148));
+            _manualTitle.SetBounds(pad, UiTheme.S(this, 4), fullW, UiTheme.S(this, 20));
+            _manualUrl.SetBounds(pad, _manualTitle.Bottom, fullW, UiTheme.S(this, 22));
+            _manualSize.SetBounds(pad, _manualUrl.Bottom + UiTheme.S(this, 2), fullW, UiTheme.S(this, 18));
+            _manualSha.SetBounds(pad, _manualSize.Bottom, fullW, UiTheme.S(this, 22));
+            _manualSha.Visible = _manualSha.Text.Length > 0;
+            _manualHint.SetBounds(pad, (_manualSha.Visible ? _manualSha.Bottom : _manualSize.Bottom) + UiTheme.S(this, 2), fullW, UiTheme.S(this, 18));
+            _btnLocal.SetBounds(right - _btnLocal.Width, _manualHint.Bottom + UiTheme.S(this, 4), _btnLocal.Width, _btnLocal.Height);
+            nextY = _manual.Bottom + UiTheme.S(this, 10);
+        }
+        _btnClose.SetBounds(right - _btnClose.Width, nextY, _btnClose.Width, _btnClose.Height);
         ClientSize = new Size(ClientSize.Width, Math.Max(UiTheme.S(this, 180), _btnClose.Bottom + UiTheme.S(this, 14)));
     }
 
@@ -254,6 +291,22 @@ internal sealed class UpdateForm : Form
         _chkEngine.Visible = _engineOptShown;
         _row3.Visible = _upgradeShown || _barShown;
 
+        // 手动下载兜底：同一版本连续失败 N 次后常驻，给直链与校验值，下完点「从本地包安装…」接回同一条安装链
+        var manual = _v.ManualDownload();
+        _manualShown = manual is not null;
+        if (manual is not null)
+        {
+            _manualTitle.Text = $"内置下载连续失败 {manual.Failures} 次 · 手动下载";
+            _manualUrl.Text = manual.Url;
+            _manualSize.Text = manual.Size > 0
+                ? $"预期体积 {manual.Size:N0} 字节" + (manual.Sha256.Length > 0 ? " ｜ sha256 见下方" : "（上游未给摘要）")
+                : "手动下载后按 sha256 校验";
+            _manualSha.Text = manual.Sha256;
+            _manualHint.Text = "下好 " + manual.FileName + " 后点「从本地包安装…」，不用自己解压";
+        }
+        _btnLocal.Visible = _manualShown;
+        _btnLocal.Enabled = _manualShown && !busy;
+
         // 忙态：三枚原地灰置（摆位不变），只留「关闭」——两条链互斥，任一条忙都不能点出第二条
         _btnSkip.Enabled = _btnDetail.Enabled = _btnUpgrade.Enabled = !busy;
         _btnDetail.Enabled = !busy;
@@ -282,8 +335,14 @@ internal sealed class UpdateForm : Form
         int right = ClientSize.Width - UiTheme.S(this, PadX);
         foreach (var b in new Control?[] { _btnSkip, _btnDetail, _btnUpgrade, _btnClose })
             if (b is not null && b.Right > right) return false;
+        if (_manualShown && _btnLocal.Right > right) return false;
         return true;
     }
+    /// <summary>自检/出图用：手动下载兜底块的内容（窗没显示时读意图值，不读 Control.Visible）。</summary>
+    internal string ManualPanelTextForTest() => _manualShown
+        ? _manualTitle.Text + "|" + _manualUrl.Text + "|" + _manualSize.Text + "|" + _manualSha.Text + "|" + _manualHint.Text
+          + "|btn=" + _btnLocal.Text + (_btnLocal.Enabled ? "" : "/dis")
+        : "hidden";
     internal string LayoutTextForTest() =>
         (_skipShown ? "[" + _btnSkip.Text + "]" : "[-]") +
         (_detailShown ? "[" + _btnDetail.Text + "]" : "[-]") +
