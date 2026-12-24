@@ -117,8 +117,9 @@ internal static partial class SelfTest
 
                 // DEC-259 / DEC-260 / DEC-261（2026-12-23）：Ninfer 三槽（正名 qwen3.8/muse/qwen4）+ 只读引擎铭牌 + 过期定义大扫除 → 成批新功能升一档（0.1.16.1 → 0.1.17）。
                 // DEC-267 / DEC-268（2026-12-23）：Ninfer 行尾更新统一复用原三行更新窗 + Muse 7z 自动整套链（保留打开发布页兜底）→ 升一档发版（0.1.17 → 0.1.18）。
-                Check("版本号 = v0.1.18（csproj 0.1.18；DEC-267/268 那批，Ninfer 行尾更新复用原更新窗 + Muse 自动 7z 整套链）",
-                    MainForm.VersionTag() == "v0.1.18", MainForm.VersionTag());
+                // DEC-268-6/7 + DEC-269 + BUG-097（2026-12-24）：Muse 跨点击续传、Strata 下拉去括号、自检夹具解耦 → 升末位（0.1.18 → 0.1.18.1）。
+                Check("版本号 = v0.1.18.1（csproj 0.1.18.1；DEC-268-6/7 + DEC-269 + BUG-097 那批，Muse 跨点击续传、下拉去括号与自检夹具解耦）",
+                    MainForm.VersionTag() == "v0.1.18.1", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——
@@ -275,18 +276,50 @@ internal static partial class SelfTest
                 {
                     var tagA = uiForm.SelectedTagForTest;
                     var tagB = uiForm.ModelsForTest.FirstOrDefault(m => m.Ready && m.Tag != tagA)?.Tag;
-                    Check("DEC-122③ 用例前提：环境里有第二个就绪的 Strata 模型（换一次模型这条用例才有得跑）",
-                        tagB is not null && tagB != tagA, $"A={tagA} B={tagB ?? "无"}");
-                    if (tagB is not null)
+                    // 2026-12-24：环境里只有一份就绪 Strata 配置时，在 data\tmp\ 副本里补一份合成样本，
+                    // 真目录只读、用例作用域内临时替 Root 与列表，跑完还原 —— 「换一次模型基准跟着记录走」
+                    // 不该取决于他机器上装了几份模型（DEC-226：自检样本不钉他的当前选择）。
+                    string? oldRoot = null;
+                    List<ModelEntry>? oldModels = null;
+                    if (tagB is null)
                     {
-                        uiForm.SelectModelForTest(tagB);
-                        var diffB = uiForm.ParamDiffForTest(MainForm.ParamHome.Launcher);
-                        Check("DEC-122③ 换到另一件（没点保存、什么都没改）：关窗明细一条都不列 = 基准跟着记录走",
-                            diffB.Length == 0 && !uiForm.PendingParamEditsForTest, diffB);
-                        uiForm.SelectModelForTest(tagA);
-                        var diffA = uiForm.ParamDiffForTest(MainForm.ParamHome.Launcher);
-                        Check("DEC-122③ 换回来照样是空的（两头都不许冒假差异；这一族出过 BUG-034/049）",
-                            diffA.Length == 0 && !uiForm.PendingParamEditsForTest && !uiForm.SaveButtonEnabledForTest, diffA);
+                        var src = uiForm.ModelsForTest.FirstOrDefault(m => m.Ready && File.Exists(m.ConfigPath));
+                        if (src is not null)
+                        {
+                            var tempRoot = MainForm.Scratch("selftest-strata");
+                            Directory.CreateDirectory(tempRoot);
+                            foreach (var f in Directory.EnumerateFiles(uiForm.GetRootForTest(), "strata-*.json"))
+                                File.Copy(f, Path.Combine(tempRoot, Path.GetFileName(f)), overwrite: true);
+                            tagB = "selftest-second-strata";
+                            var clonePath = Path.Combine(tempRoot, "strata-" + tagB + ".json");
+                            File.Copy(src.ConfigPath, clonePath, overwrite: true);
+                            var clone = src with { Tag = tagB, ConfigPath = clonePath };
+                            oldModels = uiForm.ModelsForTest.ToList();
+                            oldRoot = uiForm.GetRootForTest();
+                            uiForm.SetRootForTest(tempRoot);
+                            uiForm.SetModelsForTest(oldModels.Concat(new[] { clone }).ToList());
+                        }
+                    }
+                    try
+                    {
+                        Check("DEC-122③ 用例前提：环境里有第二个就绪的 Strata 模型（换一次模型这条用例才有得跑）",
+                            tagB is not null && tagB != tagA, $"A={tagA} B={tagB ?? "无"}");
+                        if (tagB is not null)
+                        {
+                            uiForm.SelectModelForTest(tagB);
+                            var diffB = uiForm.ParamDiffForTest(MainForm.ParamHome.Launcher);
+                            Check("DEC-122③ 换到另一件（没点保存、什么都没改）：关窗明细一条都不列 = 基准跟着记录走",
+                                diffB.Length == 0 && !uiForm.PendingParamEditsForTest, diffB);
+                            uiForm.SelectModelForTest(tagA);
+                            var diffA = uiForm.ParamDiffForTest(MainForm.ParamHome.Launcher);
+                            Check("DEC-122③ 换回来照样是空的（两头都不许冒假差异；这一族出过 BUG-034/049）",
+                                diffA.Length == 0 && !uiForm.PendingParamEditsForTest && !uiForm.SaveButtonEnabledForTest, diffA);
+                        }
+                    }
+                    finally
+                    {
+                        if (oldRoot is not null) uiForm.SetRootForTest(oldRoot);   // 先还原目录，再还原列表
+                        if (oldModels is not null) uiForm.SetModelsForTest(oldModels);
                     }
                 }
                 // ============ DEC-122①：唤醒取参 = 「配置模板 ⊕ [Model:<tag>] 记录」；手动「启动」照旧用界面卡 ============

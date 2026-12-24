@@ -17,6 +17,28 @@ public partial class MainForm
     string _museReleaseSource = "";
     List<MuseVolumeInfo> _museRemoteVolumes = new();
 
+    // ---------------- 纯函数：跨次复用的 Muse 下载缓存 ----------------
+    // 804 MB 分卷在 GitHub CDN 上长连接频繁被 RST，单次点击内的重试预算常不够下齐。
+    // 缓存固定落在 data\tmp\ninfer-muse-dl，文件名绑定「资产叶子名 + 远端体积 + sha 指纹」：
+    // 同一份包跨点击续传，远端换包则用新文件名、绝不复用旧半截包；升级成功才删，失败保留。
+
+    internal static string MuseDownloadCacheDir() => Path.Combine(TempDir(), "ninfer-muse-dl");
+
+    internal static string MuseCacheFileName(string assetName, long size, string sha)
+    {
+        var leaf = Path.GetFileName((assetName ?? "").Replace('\\', '/'));
+        var hex = (sha ?? "").Trim();
+        int colon = hex.IndexOf(':');
+        if (colon >= 0) hex = hex[(colon + 1)..];
+        var fp = hex.Length >= 12 ? hex[..12] : hex;
+        fp = new string(fp.Where(Uri.IsHexDigit).ToArray()).ToLowerInvariant();
+        if (fp.Length == 0) fp = "nosha";
+        return $"{leaf}.{size}.{fp}.part";
+    }
+
+    internal static string MuseCachePath(string cacheDir, MuseVolumeInfo vol) =>
+        Path.Combine(cacheDir, MuseCacheFileName(vol.Name, vol.Size, vol.Sha));
+
     // ---------------- 纯函数：7z 定位与命令行参数 ----------------
 
     internal static List<string> BuildSevenZipCandidates(string? baseDir, string? pf, string? pfx86, string? pathEnv)
@@ -335,10 +357,11 @@ public partial class MainForm
         _ = Task.Run(() =>
         {
             string stageRoot = Path.Combine(TempDir(), "ninfer-muse-upgrade-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-            string dlDir = Path.Combine(stageRoot, "dl"), extDir = Path.Combine(stageRoot, "ext");
+            string dlDir = MuseDownloadCacheDir(), extDir = Path.Combine(stageRoot, "ext");
             string backupDir = "";
             var written = new List<string>();
-            bool backupReady = false;
+            var usedParts = new List<string>();
+            bool backupReady = false, upgradeDone = false;
             var python = StrataLayout.FindPython(_config.Current.Root);
             try
             {
@@ -347,15 +370,16 @@ public partial class MainForm
                 {
                     var v = vols[i];
                     var leaf = Path.GetFileName(v.Name);      // DEC-136（B-7）：远端资产名一律收叶子名
-                    var partPath = Path.Combine(dlDir, leaf);
+                    var partPath = MuseCachePath(dlDir, v);
+                    usedParts.Add(partPath);
                     string phase = vols.Count > 1 ? $"下载 Muse 分卷 {i + 1}/{vols.Count}" : "下载 Muse 包";
                     ReportNinferProgress(phase, -1);
                     if (!Net.Download(v.Url, partPath, python, out var derr,
                             (got, total) => ReportNinferProgress(phase, total > 0 ? (i + (double)got / total) / vols.Count : -1),
-                            () => _ninferCancelWanted))
+                            () => _ninferCancelWanted, v.Size, keepPartialOnCancel: true))
                     {
                         bool cancelled = _ninferCancelWanted || derr.Contains("取消", StringComparison.Ordinal);
-                        LogN("Muse 下载" + (cancelled ? "已取消" : "失败") + ": " + derr);
+                        LogN("Muse 下载" + (cancelled ? "已取消" : "失败") + "（半截包已留缓存，下次续传）: " + derr);
                         SetNinferInfo(cancelled ? "已取消" : "下载失败", cancelled ? UiTheme.TextMuted : System.Drawing.Color.Firebrick);
                         return;
                     }
@@ -369,7 +393,7 @@ public partial class MainForm
                     }
                 }
                 // 校验全过 → 7z 解压到临时目录（还没到停引擎/覆盖阶段，本机零影响）
-                var part0 = Path.Combine(dlDir, Path.GetFileName(vols[0].Name));
+                var part0 = MuseCachePath(dlDir, vols[0]);
                 ReportNinferProgress("解压 Muse 包", -1);
                 var extRes = RunSevenZipExtract(sevenZip, part0, extDir, () => _ninferCancelWanted);
                 if (extRes.Cancelled || _ninferCancelWanted)
@@ -448,6 +472,7 @@ public partial class MainForm
                     RefreshModels(NinferKey);
                 });
                 LogN($"Muse 引擎已换到 {newTag}（只覆盖白名单 exe/DLL/BUILD-INFO 与 backends/；旧一套在 {DisplayDataPath(backupDir)}）。");
+                upgradeDone = true;
             }
             catch (Exception ex)
             {
@@ -462,6 +487,8 @@ public partial class MainForm
             finally
             {
                 CleanupStagingDir(stageRoot);
+                if (upgradeDone)
+                    foreach (var p in usedParts) TryDeleteTree(p);  // 升级成功才收已用缓存，失败/取消留着续传
                 FinishNinfer();
             }
         });

@@ -1347,6 +1347,31 @@ internal static partial class SelfTest
                     Check("DEC-268 用例块执行无异常（抛异常 = 中途截断不许假绿）", false, ex.ToString());
                 }
 
+                // 2026-12-24：804 MB 分卷在 GitHub CDN 上频繁 EOF/RST，单次点击 4 轮预算不够 → 跨次缓存 + 30 轮续传
+                var volA = new MuseVolumeInfo("pkg/ninfer-windows-x64.7z.001", "https://example.invalid/a",
+                    "sha256:ABCDEF0123456789abcdef0123456789", 843449159);
+                var volB = volA with { Size = 843449160 };
+                var volC = volA with { Sha = "sha256:00000000000000000000000000000000" };
+                var cacheDir = MainForm.MuseDownloadCacheDir();
+                var cacheA = MainForm.MuseCachePath(cacheDir, volA);
+                Check("DEC-268-6 Muse 下载缓存跨次复用：固定目录在 TempDir\\ninfer-muse-dl，文件名由叶子名+体积+sha 指纹定，换包不复用旧半截包且不越界",
+                    cacheDir == Path.Combine(MainForm.TempDir(), "ninfer-muse-dl")
+                    && cacheA == MainForm.MuseCachePath(cacheDir, volA)
+                    && cacheA != MainForm.MuseCachePath(cacheDir, volB)
+                    && cacheA != MainForm.MuseCachePath(cacheDir, volC)
+                    && Path.GetDirectoryName(cacheA) == cacheDir
+                    && MainForm.MuseCacheFileName("../evil.7z.001", 10, "sha256:abcdef0123456789") == "evil.7z.001.10.abcdef012345.part",
+                    cacheA);
+
+                Check("DEC-268-7 大包续传策略穷举：最多 30 轮、连续 3 轮零进展才删半截包、有进展就续传、已有半截包跳过 HttpClient 直接 Python",
+                    Net.MaxDownloadAttempts == 30 && Net.MaxZeroProgressAttempts == 3
+                    && Net.DownloadUseHttpFirst(0) && !Net.DownloadUseHttpFirst(1)
+                    && !Net.DownloadShouldReset(100, 10, 1000, 3)
+                    && !Net.DownloadShouldReset(10, 10, 1000, 2)
+                    && Net.DownloadShouldReset(10, 10, 1000, 3)
+                    && Net.DownloadShouldReset(10, 10, 0, 0)
+                    && Net.DownloadShouldReset(1001, 10, 1000, 0), "续传策略");
+
             }
     }
 }

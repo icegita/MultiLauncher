@@ -135,12 +135,13 @@ internal static partial class SelfTest
                 }
                 // Strata 侧同一判据（家底 = 模板 ⊕ [Model:<tag>] 记录那份）
                 uiForm.SwitchModuleForTest("strata");
+                uiForm.ReloadStrataModelForTest();             // 走真实「换模型读家底」把卡面拉回模板 ⊕ 记录，清掉前面用例在共用「上下文」格上的草稿
                 uiForm.MarkParamsSavedForTest();
                 int strataPend0 = uiForm.PendingEditsForTest("strata");
                 uiForm.SetContextForTest("zz-selftest-strata-draft");
                 int strataPend1 = uiForm.PendingEditsForTest("strata");
                 Check("DEC-155 Strata 页：改了上下文没保存 → PendingEdits 变大（判据 = ModelOwnedKeys 与家底那份比）",
-                    strataPend1 > strataPend0, $"pending {strataPend0} -> {strataPend1}");
+                    strataPend0 == 0 && strataPend1 > strataPend0, $"pending {strataPend0} -> {strataPend1}");
                 uiForm.RestoreViewForTest();                   // 还原卡面 + 重设基线，别污染后面那些用例
                 uiForm.OnScreenForcedForTest = false;
 

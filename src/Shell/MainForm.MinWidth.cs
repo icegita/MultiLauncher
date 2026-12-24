@@ -185,6 +185,13 @@ public partial class MainForm
     internal bool RouteModeForTest => ActiveView.RouteMode();
     internal List<ModelEntry> LlamaModelsForTest => _llamaModels;
     internal List<ModelEntry> ModelsForTest => _models;
+    /// <summary>自检夹具：临时替模型列表（只在本用例作用域内，跑完还原，真目录只读）。
+    /// 环境里只有一份模型配置时也要能验「换一次模型基准跟着记录走」；目录改道复用 GetRootForTest / SetRootForTest。</summary>
+    internal void SetModelsForTest(List<ModelEntry> models)
+    {
+        _models = models;
+        RebuildModelList();
+    }
     /// <summary>DEC-222：Ninfer 那一份列表的只读口（判据 14d/14e 要断"删掉一段之后跟着少 / 选中落到还剩下的那件"）。</summary>
     internal List<ModelEntry> NinferModelsForTest => _ninferModels;
 

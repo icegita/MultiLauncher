@@ -19,39 +19,74 @@ internal static class Net
         return c;
     }
 
+    // 大包（几百 MB）在 GitHub CDN 上长连接频繁被 EOF/RST，4 轮预算常常在差几十 MB 时用尽。
+    // 现在：最多 30 轮、只要本轮有进展就清零连续失败计数，连续 3 轮零进展才删半截包从头来；
+    // 半截包已存在时跳过本机不稳的 HttpClient，直接走 Python（OpenSSL）按 Range 续传。
+    internal const int MaxDownloadAttempts = 30;
+    internal const int MaxZeroProgressAttempts = 3;
+
+    // 纯函数：这一轮失败后是否重置本趟进度并从头再来。有进展（done > before）永不重置；
+    // 只有连续零进展 / 拿不到总长 / 下过头才没法续传。缓存是否删由 keepPartialOnCancel 定。
+    internal static bool DownloadShouldReset(long done, long before, long total, int zeroRun) =>
+        total <= 0 || done > total || (done <= before && zeroRun >= MaxZeroProgressAttempts);
+
+    // 纯函数：已有半截包时不再先试 HttpClient（本机 schannel 每轮第一时间 EOF），直接 Python 续传。
+    internal static bool DownloadUseHttpFirst(long done) => done == 0;
+
     // 下载 url 到 dest；成功返回 true，且**实际字节数与 Content-Length 逐字节对上**才算成功。
-    // 中途断流（代理截断、连接被重置）不再当成"下完了"：保留半截包，按 Range 续传，最多重试 3 轮；
-    // .NET HttpClient（schannel）试一轮，不行退 Python（OpenSSL，本机对 GitHub 更稳）续传。
-    // 失败时 error 带各后端原因，半截包一律删掉。onProgress(已下字节, 总字节)，总长拿不到时传 0。
-    // cancel：DEC-055 的「取消」——每块搬运前问一次；取消后**不重试、不退后端**，直接删半截包。
+    // 中途断流（代理截断、连接被重置）不再当成"下完了"：保留半截包，按 Range 续传，最多 30 轮；
+    // .NET HttpClient（schannel）先试一轮，不行退 Python（OpenSSL，本机对 GitHub 更稳）续传。
+    // expectSize > 0 时：字节数已知，可拿它当 Range 续传的总长并校验缓存；dest 已有同长缓存直接返回 true
+    // （内容完整性仍由调用方的 Net.VerifyDownload 按 sha256 把关）。
+    // 失败时 error 带各后端原因；keepPartialOnCancel 为真时取消/失败保留半截包供下次续传，否则删掉。
+    // onProgress(已下字节, 总字节)，总长拿不到时传 0。
+    // cancel：DEC-055 的「取消」——每块搬运前问一次；取消后**不重试、不退后端**。
     public static bool Download(string url, string dest, string venvPython, out string error,
-                                Action<long, long>? onProgress = null, Func<bool>? cancel = null)
+                                Action<long, long>? onProgress = null, Func<bool>? cancel = null,
+                                long expectSize = 0, bool keepPartialOnCancel = false)
     {
         error = "";
-        long done = 0, total = 0;
+        long done = 0, total = expectSize;
+        int zeroRun = 0;
         var notes = new List<string>();
-        for (int attempt = 0; attempt < 4; attempt++)
+        if (expectSize > 0)
         {
-            if (cancel is not null && cancel()) { error = "已取消"; TryDelete(dest); return false; }
-            bool isHttp = attempt == 0;
+            try
+            {
+                if (File.Exists(dest))
+                {
+                    long cached = new FileInfo(dest).Length;
+                    if (cached == expectSize) return true;   // 已下齐，交给调用方 sha256 校验
+                    if (cached > expectSize) TryDelete(dest); // 缓存比远端还长 = 串包，删掉重来
+                    else done = cached;
+                }
+            }
+            catch { /* 缓存读不到就当没有 */ }
+        }
+        for (int attempt = 0; attempt < MaxDownloadAttempts; attempt++)
+        {
+            if (cancel is not null && cancel()) { error = "已取消"; if (!keepPartialOnCancel) TryDelete(dest); return false; }
+            bool isHttp = attempt == 0 && DownloadUseHttpFirst(done);
             if (!isHttp && !File.Exists(venvPython)) break;
             long before = done;
             bool ok = isHttp
                 ? TryHttp(url, dest, onProgress, cancel, ref done, ref total, out var e)
                 : TryPython(url, dest, venvPython, onProgress, cancel, ref done, ref total, out e);
-            if (cancel is not null && cancel()) { error = "已取消"; TryDelete(dest); return false; }
+            if (cancel is not null && cancel()) { error = "已取消"; if (!keepPartialOnCancel) TryDelete(dest); return false; }
             if (ok && (total <= 0 || done == total)) return true;
             notes.Add((isHttp ? "HttpClient" : "python") + ": " + e);
-            // 没进展 / 拿不到总长 / 已下过头 = 没法续传，删掉半截包从头再来
-            if (done <= before || total <= 0 || done >= total)
+            zeroRun = done > before && total > 0 && done < total ? 0 : zeroRun + 1;
+            // 有进展就留半截包，下一轮 Range: bytes=<done>- 续传；连续 3 轮零进展才收手
+            if (DownloadShouldReset(done, before, total, zeroRun))
             {
-                done = 0; total = 0; TryDelete(dest);
+                done = 0; total = 0; zeroRun = 0;
+                if (!keepPartialOnCancel) TryDelete(dest);
                 continue;
             }
-            if (attempt < 3) Thread.Sleep(300);   // 半截包留着，下一轮 Range: bytes=<done>- 续传
+            if (attempt < MaxDownloadAttempts - 1) Thread.Sleep(300);
         }
         error = string.Join(" | ", notes);
-        TryDelete(dest);
+        if (!keepPartialOnCancel) TryDelete(dest);
         return false;
     }
 

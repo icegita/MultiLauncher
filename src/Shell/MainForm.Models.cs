@@ -25,11 +25,9 @@ public sealed record ModelEntry(string Tag, string ConfigPath, string ModelName,
     /// <summary>Ninfer 那一条的后端标签（win / wsl）——下拉按它过滤（DEC-088：按当前后端列，所以行尾不再标 WSL/WIN）。</summary>
     public string NinferBackend { get; init; } = "";
 
-    // llama / Ninfer 两侧的段名本身就是对外 model-id，多括号反而占宽（DEC-088 卡2 那一格的余量账就靠这个）；
-    // Strata 那边 tag 是配置文件名、ModelName 才是 API 名，所以要带出来。
-    public string Display => Backend == BackendStrata
-        ? Tag + "  (" + ModelName + ")" + (Ready ? "" : "  [未就绪]")
-        : Tag + (Ready ? "" : "  [未就绪]");
+    // 四页下拉一律只显示 tag（2026-12-24）：Strata 的 API 名（model_name）在卡2「模型名称」格已有且可编辑，
+    // 下拉括号里再挂一份既占宽，又可能与改过的值不一致；llama / Ninfer 的段名本身就是对外 model-id。
+    public string Display => Tag + (Ready ? "" : "  [未就绪]");
 }
 
 public partial class MainForm

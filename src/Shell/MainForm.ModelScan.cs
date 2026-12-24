@@ -491,6 +491,9 @@ public partial class MainForm
     // DEC-064 起 Strata 侧是「模板打底 + 该模型自己的快照覆盖」，并且**必须同步回 _config.Current**：
     // 以前只把值推到界面、_config.Current 里只更新 tag，于是"下拉记了 A、参数还是 B"能一路留在落盘的 ini 里
     // （启动时卡2 推的正是那份 ini 快照）。现在两边一起走，且各模型各存各的。
+    /// <summary>自检夹具：走真实「换模型读家底」路径把当前 Strata 卡面拉回模板 ⊕ 记录（清掉前序用例留下的草稿）。</summary>
+    internal void ReloadStrataModelForTest() => LoadKnobsFromModel(SelectedTag());
+
     void LoadKnobsFromModel(string tag)
     {
         if (tag.Length == 0) return;
