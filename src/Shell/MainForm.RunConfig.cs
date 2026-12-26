@@ -365,7 +365,41 @@ public partial class MainForm
         // （原来这里按 s.LowRam 追加 --mmap-experts：2026-10-04 DEC-075 整链删除——配置 args 自带则原样透传）
 
         var vision = s.Vision;
-        if (vision != "none")
+        // Muse-Glimmer 一族视觉内置在引擎里，走 --mmproj / --vision-mode + glimmer_vision_device；
+        // 它不吃 Qwen 那套独立视觉编码器的 --vision / --vram-reserve-mib，也不读 vision 块。
+        if (IsGlimmerConfig(node))
+        {
+            var gk = new List<string>();
+            string? templateMmproj = null;
+            for (int i = 0; i < kept.Count; i++)
+            {
+                var a = kept[i];
+                if (a == "--mmproj")
+                {
+                    templateMmproj ??= i + 1 < kept.Count ? kept[i + 1] : null;
+                    i++; continue;
+                }
+                if (a == "--vision-mode") { i++; continue; }
+                gk.Add(a);
+            }
+            kept = gk;
+            if (vision == "none")
+            {
+                node.Remove("glimmer_mmproj");
+                node.Remove("glimmer_vision_device");
+            }
+            else
+            {
+                // 优先用顶层 glimmer_mmproj（与 ReadKnobsFromModel / OnModelChanged 同一家），
+                // 缺它或文件不在时回退模板 args 里剥下来的 --mmproj，免得视觉静默退化。
+                var mmproj = StrOf(node["glimmer_mmproj"]);
+                if (mmproj.Length == 0 || !File.Exists(mmproj)) mmproj = templateMmproj ?? "";
+                node["glimmer_vision_device"] = vision;
+                if (File.Exists(mmproj)) { node["glimmer_mmproj"] = mmproj; kept.Add("--mmproj"); kept.Add(mmproj); }
+                kept.Add("--vision-mode"); kept.Add(vision);
+            }
+        }
+        else if (vision != "none")
         {
             if (node["vision"] is not JsonObject v)
             { error = $"模型 {s.Model} 的配置里没有视觉块，无法开启视觉；请跑 SETUP 开启，或把视觉设为「关闭」。"; return false; }

@@ -21,7 +21,7 @@ public partial class MainForm
             var name = Path.GetFileName(file);
             if (name.EndsWith(".shared-settings.json", StringComparison.OrdinalIgnoreCase)) continue;
             var tag = name["strata-".Length..^".json".Length];
-            string modelName = tag, note = "";
+            string modelName = tag, note = "", modelPath = "";
             bool ready = true;
             try
             {
@@ -37,24 +37,39 @@ public partial class MainForm
                 var native = Arg("--native");
                 var mtp = Arg("--mtp");
                 var model = Arg("--model");
+                modelPath = model ?? native ?? "";
                 if (model is not null)
                 {
-                    // .strata 档（Qwen4 那一族）：--model <.strata> + --ple-gguf <PLE.gguf>，**没有** --pack/--native。
-                    // 就绪 = 两枚文件都在、tokenizer 目录里有 vocab.json。
-                    // tokenizer 目录优先取 config 的 tokenizer 字段，缺该字段才回退到 --model 同目录下的 tokenizer\。
-                    // 注意：带 --model 就按这一支判，不再走下面的 GGUF 判定（两者不会同时出现在一份配置里）。
                     var ple = Arg("--ple-gguf");
                     var tok = node?["tokenizer"]?.GetValue<string>() ?? "";
-                    if (!File.Exists(model)) { ready = false; note = ".strata 模型文件不存在（--model）"; }
-                    else if (ple is null) { ready = false; note = "配置里缺 --ple-gguf"; }
-                    else if (!File.Exists(ple)) { ready = false; note = "PLE 文件不存在（--ple-gguf）"; }
-                    else
+                    // Muse-Glimmer 一族：--model <GGUF> + tokenizer 目录，**没有** --ple-gguf / --pack / --native。
+                    // 就绪 = GGUF 在、tokenizer 目录里有 vocab.json（dflash 与 mmproj 是可选附件，引擎会自动降级）。
+                    // tokenizer 目录同样优先取 config 的 tokenizer 字段，缺该字段才回退到 --model 同目录下的 tokenizer\。
+                    if (ple is null && model.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase))
                     {
                         var tokDir = tok.Length > 0
                             ? tok
                             : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(model)) ?? "", "tokenizer");
-                        if (!File.Exists(Path.Combine(tokDir, "vocab.json")))
+                        if (!File.Exists(model)) { ready = false; note = "GGUF 模型文件不存在（--model）"; }
+                        else if (!File.Exists(Path.Combine(tokDir, "vocab.json")))
                         { ready = false; note = "tokenizer 目录里没有 vocab.json"; }
+                    }
+                    else
+                    {
+                        // .strata 档（Qwen4 那一族）：--model <.strata> + --ple-gguf <PLE.gguf>，**没有** --pack/--native。
+                        // 就绪 = 两枚文件都在、tokenizer 目录里有 vocab.json。
+                        // 注意：带 --model 就按这一支判，不再走下面的 GGUF 判定（两者不会同时出现在一份配置里）。
+                        if (!File.Exists(model)) { ready = false; note = ".strata 模型文件不存在（--model）"; }
+                        else if (ple is null) { ready = false; note = "配置里缺 --ple-gguf"; }
+                        else if (!File.Exists(ple)) { ready = false; note = "PLE 文件不存在（--ple-gguf）"; }
+                        else
+                        {
+                            var tokDir = tok.Length > 0
+                                ? tok
+                                : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(model)) ?? "", "tokenizer");
+                            if (!File.Exists(Path.Combine(tokDir, "vocab.json")))
+                            { ready = false; note = "tokenizer 目录里没有 vocab.json"; }
+                        }
                     }
                 }
                 else if (argv.Contains("--model")) { ready = false; note = "--model 后面没有文件路径"; }
@@ -65,7 +80,8 @@ public partial class MainForm
                 else if (mtp is not null && !File.Exists(Path.Combine(mtp, "experts.bin"))) { ready = false; note = "MTP 草稿层不完整"; }
             }
             catch (Exception ex) { ready = false; note = "配置读取失败: " + ex.Message; }
-            list.Add(new ModelEntry(tag, file, modelName, ready, note) { SizeText = ModelSize.EstimateStrata(file) });
+            list.Add(new ModelEntry(tag, file, modelName, ready, note)
+                { SizeText = ModelSize.EstimateStrata(file), ModelPath = modelPath });
         }
         return list;
     }
@@ -140,6 +156,33 @@ public partial class MainForm
         foreach (var t in tags)
             if (string.Equals(t, dirName, StringComparison.OrdinalIgnoreCase)
                 || t.StartsWith(dirName + "-", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>模板是否走 Muse-Glimmer 内置视觉（--mmproj / --vision-mode）：这一族不吃 Qwen 的
+    /// <c>vision</c> 块与 <c>--vision</c>，壳的「视觉」格要映射到 <c>glimmer_vision_device</c>。</summary>
+    internal static bool IsGlimmerConfig(JsonObject? node)
+    {
+        if (node is null) return false;
+        if (string.Equals(StrOf(node["family"]), "glimmer", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(StrOf(node["arch"]), "muse-glimmer", StringComparison.OrdinalIgnoreCase)) return true;
+        return (node["args"] as JsonArray)?.Any(x => x is JsonValue jv
+            && jv.TryGetValue<string>(out var v) && (v == "--mmproj" || v == "--vision-mode")) == true;
+    }
+
+    /// <summary>「已下载但未配置」的第二条认法：模板 tag 不必按模型目录名起头，只要 --model / --native
+    /// 真指向这个目录里的文件，就算已配好（Muse-Glimmer 一族就是目录 Muse-Glimmer-1.5-30b、tag glimmer-*）。</summary>
+    internal static bool ModelDirCoveredByModelPath(string dirName, IEnumerable<ModelEntry> entries)
+    {
+        foreach (var e in entries)
+        {
+            if (e.ModelPath.Length == 0) continue;
+            string? dir;
+            try { dir = Path.GetDirectoryName(Path.GetFullPath(e.ModelPath)); }
+            catch (Exception) { continue; }   // 模板里写了非法/超长路径：跳过这一条，不让 RefreshModels 在 UI 线程崩
+            if (dir is not null && string.Equals(Path.GetFileName(dir.TrimEnd('\\', '/')), dirName,
+                    StringComparison.OrdinalIgnoreCase)) return true;
+        }
         return false;
     }
 
@@ -231,6 +274,7 @@ public partial class MainForm
             {
                 var n = Path.GetFileName(d);
                 if (ModelDirCoveredByTags(n, _models.Select(m => m.Tag))) continue;
+                if (ModelDirCoveredByModelPath(n, _models)) continue;
                 if (Directory.EnumerateFiles(d, "*.gguf").Any()) unconfigured.Add(n);
             }
         }
@@ -356,11 +400,14 @@ public partial class MainForm
             _cboVision.Enabled = false;
             return;
         }
-        bool hasVision = false;
+        bool hasVision = false, glimmer = false;
         try
         {
             var node = JsonNode.Parse(File.ReadAllText(m.ConfigPath)) as JsonObject;
-            hasVision = node?["vision"] is JsonObject;
+            glimmer = IsGlimmerConfig(node);
+            // Glimmer 的视觉内置在引擎里（--mmproj / --vision-mode），没有 Qwen 那种 vision 块，
+            // 但它一样有 GPU / CPU 两档可选，别把这一族 permanently 锁在「关闭」。
+            hasVision = node?["vision"] is JsonObject || glimmer;
         }
         catch { /* 扫描时已报过 */ }
 
@@ -370,7 +417,9 @@ public partial class MainForm
             SetVision("none");
             LogS("模型 " + m.Tag + " 的配置里没有视觉块：视觉已置为「关闭」（要开视觉请跑 SETUP）");
         }
-        Tip.Set(_cboVision, hasVision
+        Tip.Set(_cboVision, glimmer
+            ? "让模型读图片（--mmproj，Glimmer 内置视觉）；GPU 为默认"
+            : hasVision
             ? "让模型读图片（--vision）；GPU 为默认，CPU 省显存但很慢"
             : "该模型的配置里没有视觉块：需跑 SETUP 开启视觉后此项才可用");
     }
@@ -403,7 +452,8 @@ public partial class MainForm
                 var i = argv.IndexOf(flag);
                 return i >= 0 && i + 1 < argv.Count ? argv[i + 1] : null;
             }
-            if (Arg("--max-context") is { } ctx) s.Context = ctx;
+            var ctxArg = Arg("--max-context") ?? Arg("--ctx");
+            if (ctxArg is { } ctx) s.Context = ctx;
             if (Arg("--kv") is { } kv) s.Kv = kv;
             if (Arg("--spec") is { } spec) s.Spec = spec;
             if (Arg("--spec-min-p") is { } smp) s.SpecMinP = smp;
@@ -412,7 +462,15 @@ public partial class MainForm
             if (Arg("--vram-reserve-mib") is { } vr) s.VramReserveMib = vr;
             s.ApiModel = node["model_name"]?.GetValue<string>() ?? "";
             s.KvResident = argv.Contains("--kv-resident");
-            s.Vision = node["vision"] is JsonObject v ? (v["gpu"]?.GetValue<bool>() == true ? "gpu" : "cpu") : "none";
+            // Muse-Glimmer 的视觉真值住 glimmer_vision_device / --vision-mode，没有 Qwen 那种 vision 块；
+            // 读不回来就把视觉当 none，物化时会把 --mmproj / --vision-mode 一并剥掉（DEC-271 读侧闭环）。
+            if (IsGlimmerConfig(node))
+            {
+                var gv = StrOf(node["glimmer_vision_device"]);
+                if (gv.Length == 0) gv = Arg("--vision-mode") ?? "";
+                s.Vision = gv is "gpu" or "cpu" ? gv : "none";
+            }
+            else s.Vision = node["vision"] is JsonObject v ? (v["gpu"]?.GetValue<bool>() == true ? "gpu" : "cpu") : "none";
             // 「指定显卡」那一格吃的是「留空 / 0 / 0,2」三种写法，与写侧（`MainForm.RunConfig.cs` 那三条）互逆。
             // 文件里可能是整数（单卡）、逗号串（多卡那档写回的样子）、也可能是数组（SETUP 或手改的形状），
             // 数组那一档**不能**吃 `JsonNode.ToString()` —— 它交出 "[0,2]"，界面上像填了个坏值，下一次「保存」还把方括号原样写回产物。

@@ -224,6 +224,7 @@ public partial class MainForm
         _cboKv.SetItems(new[]
         {
             new DarkItem { Text = "int8", Tag = "int8" },
+            new DarkItem { Text = "q8_0", Tag = "q8_0" },      // Muse-Glimmer 一族的官方 KV 精度，别让它回落显示成 int8
             new DarkItem { Text = "q4_0", Tag = "q4_0" },
             new DarkItem { Text = "k8v4", Tag = "k8v4" },
         });

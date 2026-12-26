@@ -105,10 +105,12 @@ internal static class ModelSize
     /// Strata 侧：模型文件（`--model` / `--native` 与 `--ple-gguf`，**按完整路径去重 + 分片补齐**——本机实测 swift 那份两者是同一个文件，
     /// 而它还有第二块装着 907 个张量；iq3_s 那份的第二块是单独的 PLE 文件，去重后不重复计；.strata 档（Qwen4 那一族）的模型件
     /// 点在 `--model`，与 `--native` 同类计入模型体积，`--ple-gguf` 照旧算模型体积，`--mtp` 不参与模型体积）
-    /// + 附加（`--pack`、`--mtp` 目录）+ KV。
+    /// + 附加（`--pack`、`--mtp` 目录，以及 Muse-Glimmer 的 `--draft` / `--mmproj`、独立视觉进程的 `vision.mmproj`）+ KV。
+    /// GGUF 头优先读 `--native`，缺时回退 `--model`；上下文优先读 `--max-context`，缺时回退 `--ctx`。
     /// KV 的每元素字节按 config 的 `--kv` 映射。注意：**Strata 侧没有实测量样本**（DEC-007 的四个样本都来自
     /// llama.cpp），这一段是推断，所以显示值统一带 `~`；`.strata` 不是 GGUF、头里没有 head/key_length，
-    /// 那一档的 KV 照旧算 0。
+    /// 那一档的 KV 照旧算 0。Muse-Glimmer 的 KV 是「少量全局层 + 4096~6144 的 SWA 环」，不是全层全上下文，
+    /// 套通用公式会高估十几 GiB（官方 glimmer_fit 的显存账也只算权重 + draft + 视觉），故这一族 KV 计 0。
     public static string EstimateStrata(string configPath)
     {
         try
@@ -128,13 +130,18 @@ internal static class ModelSize
             foreach (var flag in new[] { "--model", "--native", "--ple-gguf" })
                 if (Arg(flag) is { } p) named.Add(p);
             long model = ModelBytes(named);   // 分片补齐见 WithSiblings
-            foreach (var flag in new[] { "--pack", "--mtp" })
+            foreach (var flag in new[] { "--pack", "--mtp", "--draft", "--mmproj" })
                 if (Arg(flag) is { } p) extra += PathBytes(Path.GetFullPath(p));
+            // swift 那两档的视觉编码器跑在独立的 strata-vision.exe 里，mmproj 记在顶层 vision 对象上。
+            if (node?["vision"] is JsonObject vis && vis["mmproj"]?.GetValue<string>() is { } vmm && vmm.Length > 0)
+                extra += PathBytes(Path.GetFullPath(vmm));
             if (model == 0) return "";
 
-            var native = Arg("--native");
-            var meta = native is not null ? GgufMeta.Read(native) : null;
-            long ctx = long.TryParse(Arg("--max-context"), out var c) ? c : 0;
+            var isGlimmer = MainForm.IsGlimmerConfig(node);   // 单一判据：与视觉分支共用，别处另起一套会漏 --mmproj 那支
+            var metaPath = Arg("--native") ?? Arg("--model");
+            var meta = !isGlimmer && metaPath is not null && metaPath.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)
+                ? GgufMeta.Read(metaPath) : null;
+            long ctx = long.TryParse(Arg("--max-context") ?? Arg("--ctx"), out var c) ? c : 0;
             long kv = 0;
             if (meta is not null)
             {

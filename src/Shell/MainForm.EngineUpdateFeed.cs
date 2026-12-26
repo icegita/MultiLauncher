@@ -182,6 +182,65 @@ public partial class MainForm
         return clean.Replace("\r", "").Replace("\n", " ");
     }
 
+    /// <summary>给 strata.py 子进程注入 sitecustomize.py：让 urllib 请求默认带 Connection: close。
+    /// 上游 netpolicy 的 keep-alive 连接复用在 GitHub release-assets CDN 上会多跳一条 301 →
+    /// github.com/github-production-release-asset/... → 404，造成「源码升级成功、引擎同步失败」；
+    /// 实测连 Range 分块请求也中招（无 close 直接 404、带 close 206），所以更新子进程统一关复用，
+    /// 代价是 netpolicy 注释里那条高 RTT 链路加速（9.2 → 1.1 MB/s）在更新子进程内失效——这是绕开 404 的必要取舍。
+    /// 不动上游源码、不动 feed 与签名，上游修好后也仍兼容；内容没变不重写，变了先写临时文件再原子改名，
+    /// 免得并发起子进程时读到半截 sitecustomize.py。</summary>
+    internal static string EnsureNoReusePatchDir()
+    {
+        var dir = Path.Combine(TempDir(), "strata-netpatch");
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, "sitecustomize.py");
+        if (!File.Exists(file) || File.ReadAllText(file) != NoReuseSitecustomize)
+        {
+            var tmp = file + ".tmp";
+            File.WriteAllText(tmp, NoReuseSitecustomize, new UTF8Encoding(false));
+            File.Move(tmp, file, true);
+        }
+        return dir;
+    }
+
+    /// <summary>找出用户 PYTHONPATH 里最先出现的 sitecustomize.py 所在目录，交给子进程补丁链式加载，避免前插补丁遮蔽用户钩子。</summary>
+    internal static string UserSitecustomizeDirOf(string pythonPath)
+    {
+        if (pythonPath.Length == 0) return "";
+        foreach (var dir in pythonPath.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var clean = dir.Trim().Trim('"');
+            if (clean.Length == 0) continue;
+            try
+            {
+                var file = Path.Combine(clean, "sitecustomize.py");
+                if (File.Exists(file)) return Path.GetDirectoryName(file) ?? "";
+            }
+            catch { /* 非法路径跳过 */ }
+        }
+        return "";
+    }
+
+    internal const string NoReuseSitecustomize =
+        "import os, urllib.request\n"
+        + "_orig_init = urllib.request.Request.__init__\n"
+        + "def _init(self, url, data=None, headers={}, origin_req_host=None, unverifiable=False, method=None):\n"
+        + "    headers = dict(headers)\n"
+        + "    if not any(str(k).lower() == 'connection' for k in headers):\n"
+        + "        headers['Connection'] = 'close'\n"
+        + "    return _orig_init(self, url, data, headers, origin_req_host, unverifiable, method)\n"
+        + "urllib.request.Request.__init__ = _init\n"
+        + "_orig_dir = os.environ.get('STRATA_ORIG_SITECUSTOMIZE_DIR')\n"
+        + "if _orig_dir:\n"
+        + "    import importlib.util, sys\n"
+        + "    _p = os.path.join(_orig_dir, 'sitecustomize.py')\n"
+        + "    if os.path.isfile(_p):\n"
+        + "        _spec = importlib.util.spec_from_file_location('sitecustomize_user', _p)\n"
+        + "        if _spec and _spec.loader:\n"
+        + "            _mod = importlib.util.module_from_spec(_spec)\n"
+        + "            sys.modules['sitecustomize_user'] = _mod\n"
+        + "            _spec.loader.exec_module(_mod)\n";
+
     /// <summary>跑一次 strata.py 并把 stdout 原样带回（JSON 模式 stdout 是单个 JSON 对象）；stderr 逐行交给 onLine，不进 stdout 缓冲。
     /// 超时杀整棵进程树并返回 TimedOut=true。</summary>
     internal static (int Code, string Stdout, string StderrTail, bool TimedOut) RunStrataUpdateJson(
@@ -198,6 +257,11 @@ public partial class MainForm
         };
         psi.Environment["PYTHONUTF8"] = "1";
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        var patchDir = EnsureNoReusePatchDir();
+        var oldPythonPath = Environment.GetEnvironmentVariable("PYTHONPATH") ?? "";
+        var origSite = UserSitecustomizeDirOf(oldPythonPath);
+        if (origSite.Length > 0) psi.Environment["STRATA_ORIG_SITECUSTOMIZE_DIR"] = origSite;
+        psi.Environment["PYTHONPATH"] = patchDir + (oldPythonPath.Length > 0 ? Path.PathSeparator + oldPythonPath : "");
         psi.ArgumentList.Add(script);
         foreach (var a in args) psi.ArgumentList.Add(a);
         if (cwd is not null) psi.WorkingDirectory = cwd;

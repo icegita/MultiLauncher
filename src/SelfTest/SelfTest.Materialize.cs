@@ -16,7 +16,13 @@ internal static partial class SelfTest
         var target = SelfTest.target!;
             var baseArgs = BaseArgs(target.ConfigPath);
             W("base args: " + string.Join(" ", baseArgs));
-            bool baseHasVision = (JsonNode.Parse(File.ReadAllText(target.ConfigPath)) as JsonObject)?["vision"] is JsonObject;
+            var baseObj = JsonNode.Parse(File.ReadAllText(target.ConfigPath)) as JsonObject;
+            bool baseGlimmer = MainForm.IsGlimmerConfig(baseObj);
+            var visionProbe = new Settings { Root = root, Model = target.Tag };
+            if (baseGlimmer) MainForm.ReadKnobsFromModel(root, target.Tag, visionProbe);
+            bool baseHasVision = baseGlimmer
+                ? visionProbe.Vision != "none"
+                : baseObj?["vision"] is JsonObject;
             W("模型自带视觉: " + baseHasVision);
             // DEC-036：配置 env 里的 arena pin 是 0.1.35 的本机 WDDM 修复，留着对照"留空 = 沿用"
             var baseEnvPin = (JsonNode.Parse(File.ReadAllText(target.ConfigPath)) as JsonObject)?["env"]?["STRATA_ARENA_PIN_GIB"]?.GetValue<string>() ?? "";
@@ -52,7 +58,9 @@ internal static partial class SelfTest
                 Check("默认：受管 flag 各只出现一次", new[] { "--max-context", "--kv", "--spec", "--spec-min-p", "--expert-cache", "--prefill", "--vision", "--vram-reserve-mib" }
                     .All(f => a1.Count(x => x == f) <= 1));
                 Check("默认：config 的 port / host 正确", n1?["port"]?.GetValue<int>() == 8080 && n1?["host"]?.GetValue<string>() == "127.0.0.1");
-                Check("默认：视觉与模型能力一致", baseHasVision ? a1.Contains("--vision") : n1?["vision"] is null);
+                Check("默认：视觉与模型能力一致", baseGlimmer
+                    ? (baseHasVision ? a1.Contains("--vision-mode") : !a1.Contains("--vision-mode"))
+                    : baseHasVision ? a1.Contains("--vision") : n1?["vision"] is null);
                 Check("默认：arena pin 留空 = 沿用配置里的值（不删）",
                     (n1?["env"]?["STRATA_ARENA_PIN_GIB"]?.GetValue<string>() ?? "") == baseEnvPin, "配置 pin='" + baseEnvPin + "'");
             }
@@ -63,19 +71,23 @@ internal static partial class SelfTest
             Check("能从模型配置读出可调项", MainForm.ReadKnobsFromModel(root, target.Tag, s5));
             W("读出参数: ctx=" + s5.Context + " kv=" + s5.Kv + " kvResident=" + s5.KvResident + " spec=" + s5.Spec +
               " vision=" + s5.Vision + " gpu='" + s5.Gpu + "' vram=" + s5.VramReserveMib);
-            Check("读出：上下文等于模型配置", s5.Context == Value(baseArgs, "--max-context"));
+            Check("读出：上下文等于模型配置", s5.Context == (Value(baseArgs, "--max-context") ?? Value(baseArgs, "--ctx")));
             Check("读出：KV 驻留与模型配置一致", s5.KvResident == baseArgs.Contains("--kv-resident"));
             Check("读出：视觉与模型配置一致", (s5.Vision != "none") == baseHasVision);
             Check("读出：模型名 = 配置里的 model_name",
                 s5.ApiModel == ((JsonNode.Parse(File.ReadAllText(target.ConfigPath)) as JsonObject)?["model_name"]?.GetValue<string>() ?? ""));
-            Check("读出：spec / expert-cache / prefill 与模型一致",
-                s5.Spec == Value(baseArgs, "--spec") && s5.ExpertCache == Value(baseArgs, "--expert-cache") && s5.Prefill == Value(baseArgs, "--prefill"));
+            // Muse-Glimmer 模板只声明 --ctx/--kv 等，spec / expert-cache / prefill 由壳在物化时补；模板没写的就不比。
+            Check("读出：spec / expert-cache / prefill 与模型一致（模板写了才比）",
+                (Value(baseArgs, "--spec") is not { } bs || s5.Spec == bs)
+                && (Value(baseArgs, "--expert-cache") is not { } be || s5.ExpertCache == be)
+                && (Value(baseArgs, "--prefill") is not { } bp || s5.Prefill == bp));
             if (Materialize(s5, out var n5, out var e5))
             {
                 var a5 = ArgList(n5);
                 var m5 = Managed(a5);
                 var mb = Managed(baseArgs);
-                var diff = m5.Where(kv => kv.Value != mb[kv.Key]).Select(kv => kv.Key + ":" + kv.Value + "!=" + mb[kv.Key]).ToList();
+                var diff = m5.Where(kv => mb.TryGetValue(kv.Key, out var bv) && bv is not null && kv.Value != bv)
+                             .Select(kv => kv.Key + ":" + kv.Value + "!=" + mb[kv.Key]).ToList();
                 Check("读出的参数物化后与 SETUP 配的那一套完全一致", diff.Count == 0, string.Join(" ", diff));
             }
             else Check("播种用例物化成功", false, e5);

@@ -132,5 +132,28 @@ internal static partial class SelfTest
             MainForm.EngineUpdateResultText("0.1.81", "0.1.81", MainForm.EngineUpdateTimeoutCode).Contains("超时")
             && MainForm.EngineUpdateResultText("0.1.81", "0.1.81", MainForm.EngineUpdateIncompleteCode).Contains("没有完成"),
             MainForm.EngineUpdateResultText("0.1.81", "0.1.81", MainForm.EngineUpdateTimeoutCode));
+
+        // --- 子进程 no-reuse 补丁（规避 GitHub release-assets CDN 的 keep-alive 301→404） ---
+        // 只写 Scratch 窝，不碰运行期 data\tmp\strata-netpatch\；注入点用源码扫描验，拆 needle 防自命中。
+        var patchDir = MainForm.Scratch("selftest-netpatch");
+        Directory.CreateDirectory(patchDir);
+        var patchFile = Path.Combine(patchDir, "sitecustomize.py");
+        File.WriteAllText(patchFile, MainForm.NoReuseSitecustomize, new System.Text.UTF8Encoding(false));
+        var patch = File.ReadAllText(patchFile);
+        Check("引擎更新补丁：写出 sitecustomize.py，给 urllib.Request 默认加 Connection: close 并链式加载用户钩子",
+            patch == MainForm.NoReuseSitecustomize
+            && patch.Contains("Connection'] = 'close'") && patch.Contains("urllib.request.Request.__init__")
+            && patch.Contains("STRATA_ORIG_SITECUSTOMIZE_DIR"),
+            patchDir);
+        var injectHits = CodeHits("psi.Environment[\"PYTHON" + "PATH\"] = patchDir");
+        var callHits = CodeHits("var patchDir = EnsureNoReusePatch" + "Dir();");
+        Check("引擎更新补丁：PYTHONPATH 注入点与补丁调用真在 RunStrataUpdateJson 里（源码扫描）",
+            injectHits is -1 or 1 && callHits is -1 or 1,
+            $"注入={injectHits}｜调用={callHits}");
+        Wr("sitecustomize.py", "# user site hook\n");
+        Check("引擎更新补丁：用户 PYTHONPATH 里若有 sitecustomize.py，先记下其目录供子进程链式加载（不遮蔽）",
+            MainForm.UserSitecustomizeDirOf("") == ""
+            && MainForm.UserSitecustomizeDirOf(tmp + Path.PathSeparator + Path.Combine(tmp, "nope")) == tmp,
+            tmp);
     }
 }

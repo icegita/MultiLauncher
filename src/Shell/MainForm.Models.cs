@@ -22,6 +22,8 @@ public sealed record ModelEntry(string Tag, string ConfigPath, string ModelName,
 
     public string Backend { get; init; } = BackendStrata;
     public string SizeText { get; init; } = "";      // 如 "~22.6G"；算不出来就是空
+    /// <summary>模板 --model（.strata / GGUF）或 --native 指向的模型文件路径；供「已下载但未配置」按真实文件落点认目录。</summary>
+    public string ModelPath { get; init; } = "";
     /// <summary>Ninfer 那一条的后端标签（win / wsl）——下拉按它过滤（DEC-088：按当前后端列，所以行尾不再标 WSL/WIN）。</summary>
     public string NinferBackend { get; init; } = "";
 

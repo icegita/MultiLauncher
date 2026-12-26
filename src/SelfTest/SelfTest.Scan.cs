@@ -78,6 +78,19 @@ internal static partial class SelfTest
             Check("DEC-234 不许乱认：不相干的 tag 一条都不算（免得把真没配的目录悄悄藏起来）",
                 !MainForm.ModelDirCoveredByTags("qwen4-35b-a3b", new[] { "iq3_s", "swift-iq3_xxs" })
                 && !MainForm.ModelDirCoveredByTags("swift-IQ3_XXS", new[] { "qwen4-35b-a3b-balanced" }));
+            Check("Muse-Glimmer 模板识别：family / arch=muse-glimmer / --mmproj / --vision-mode 都认，Qwen4 的 .strata 不认",
+                MainForm.IsGlimmerConfig(System.Text.Json.Nodes.JsonNode.Parse("{\"family\":\"glimmer\"}") as System.Text.Json.Nodes.JsonObject)
+                && MainForm.IsGlimmerConfig(System.Text.Json.Nodes.JsonNode.Parse("{\"arch\":\"muse-glimmer\"}") as System.Text.Json.Nodes.JsonObject)
+                && MainForm.IsGlimmerConfig(System.Text.Json.Nodes.JsonNode.Parse("{\"args\":[\"--mmproj\",\"x.gguf\"]}") as System.Text.Json.Nodes.JsonObject)
+                && MainForm.IsGlimmerConfig(System.Text.Json.Nodes.JsonNode.Parse("{\"args\":[\"--vision-mode\",\"gpu\"]}") as System.Text.Json.Nodes.JsonObject)
+                && !MainForm.IsGlimmerConfig(System.Text.Json.Nodes.JsonNode.Parse("{\"arch\":\"qwen4exp_q4_lite\",\"args\":[\"--model\",\"x.strata\",\"--ple-gguf\",\"p.gguf\"]}") as System.Text.Json.Nodes.JsonObject));
+            Check("IsGlimmerConfig 的 args 含非字符串元素时不抛且仍能认出 --mmproj",
+                MainForm.IsGlimmerConfig(System.Text.Json.Nodes.JsonNode.Parse("{\"args\":[1,\"--mmproj\",\"x.gguf\"]}") as System.Text.Json.Nodes.JsonObject));
+            Check("ModelDirCoveredByModelPath 遇非法路径不抛也不误认",
+                !MainForm.ModelDirCoveredByModelPath("models", new[]
+                {
+                    new ModelEntry("bad", "", "", true, "") { ModelPath = "bad|path\\x.gguf" }
+                }));
 
             // --- ⑥（DEC-233）：.strata 档（Qwen4 那一族）的就绪判定与大小估算 ---
             // 这份配置用 `--model <.strata>` + `--ple-gguf`，**没有** `--pack/--native`。旧判据只认后者，于是满配被标
@@ -103,6 +116,14 @@ internal static partial class SelfTest
                 File.WriteAllBytes(strataFile, new byte[100]);
                 File.WriteAllBytes(pleFile, new byte[200]);
                 File.WriteAllBytes(nativeFile, new byte[300]);
+                var glimmerGguf = Path.Combine(mdl, "glimmer-size.gguf");
+                var glimmerDraft = Path.Combine(mdl, "dflash.gguf");
+                var glimmerMm = Path.Combine(mdl, "mmproj.gguf");
+                var glimmerVis = Path.Combine(mdl, "vision-mmproj.gguf");
+                File.WriteAllBytes(glimmerGguf, SyntheticGguf("muse-glimmer", 1, 2, 128, 128));
+                File.WriteAllBytes(glimmerDraft, new byte[400]);
+                File.WriteAllBytes(glimmerMm, new byte[500]);
+                File.WriteAllBytes(glimmerVis, new byte[600]);
                 Directory.CreateDirectory(Path.Combine(mdl, "tokenizer"));                        // 回退路径用
                 File.WriteAllBytes(Path.Combine(mdl, "tokenizer", "vocab.json"), new byte[16]);
 
@@ -122,6 +143,24 @@ internal static partial class SelfTest
                     args = new[] { "--model", strataFile, "--ple-gguf", pleFile } });
                 Cfg("gguf-ok", new { model_name = "gguf-ok",
                     args = new[] { "--pack", packDir, "--native", nativeFile } });
+                Cfg("glimmer-ok", new { model_name = "glimmer-ok", tokenizer = tokDir,
+                    args = new[] { "--model", nativeFile, "--draft", pleFile } });
+                Cfg("glimmer-nomodel", new { model_name = "glimmer-nomodel", tokenizer = tokDir,
+                    args = new[] { "--model", Path.Combine(mdl, "nope.gguf") } });
+                Cfg("glimmer-size", new { model_name = "glimmer-size", tokenizer = tokDir, family = "glimmer",
+                    args = new[] { "--model", glimmerGguf, "--ctx", "16384", "--kv", "q8_0",
+                                   "--draft", glimmerDraft, "--mmproj", glimmerMm },
+                    vision = new { mmproj = glimmerVis } });
+                Cfg("glimmer-mmproj-only", new { model_name = "glimmer-mmproj-only", tokenizer = tokDir,
+                    args = new[] { "--model", glimmerGguf, "--max-context", "524288", "--kv", "q8_0", "--mmproj", glimmerMm } });
+                Cfg("glimmer-vision-read", new { model_name = "glimmer-vision-read", tokenizer = tokDir,
+                    family = "glimmer", glimmer_vision_device = "cpu",
+                    args = new[] { "--model", glimmerGguf, "--vision-mode", "gpu" } });
+                Cfg("glimmer-vision-arg", new { model_name = "glimmer-vision-arg", tokenizer = tokDir,
+                    args = new[] { "--model", glimmerGguf, "--vision-mode", "gpu" } });
+                Cfg("glimmer-vision", new { model_name = "glimmer-vision", tokenizer = tokDir, family = "glimmer",
+                    glimmer_mmproj = Path.Combine(mdl, "nope-mmproj.gguf"),      // 故意不在：应回退模板 args 里的 --mmproj
+                    args = new[] { "--model", glimmerGguf, "--mmproj", glimmerMm, "--vision-mode", "gpu" } });
 
                 var q4 = MainForm.ScanModels(q4Dir);
                 ModelEntry? One(string tag) => q4.Find(m => string.Equals(m.Tag, tag, StringComparison.OrdinalIgnoreCase));
@@ -146,10 +185,58 @@ internal static partial class SelfTest
                 var ggufOk = One("gguf-ok");
                 Check("DEC-233 GGUF 档仍走 --pack/--native（判定没有回归）",
                     ggufOk is { Ready: true }, $"ready={ggufOk?.Ready} note={ggufOk?.Note}");
+                var glimmerOk = One("glimmer-ok");
+                Check("Muse-Glimmer 档（--model <GGUF> + tokenizer、无 --ple-gguf）判就绪并记下模型落点",
+                    glimmerOk is { Ready: true } && glimmerOk.ModelPath == nativeFile,
+                    $"ready={glimmerOk?.Ready} note={glimmerOk?.Note} path={glimmerOk?.ModelPath}");
+                var glimmerMissing = One("glimmer-nomodel");
+                Check("Muse-Glimmer 档 GGUF 不存在：未就绪，note 点名 GGUF 模型文件",
+                    glimmerMissing is { Ready: false } && glimmerMissing.Note.Contains("GGUF", StringComparison.Ordinal),
+                    $"ready={glimmerMissing?.Ready} note={glimmerMissing?.Note}");
+                Check("「已下载但未配置」按模板真实模型落点认目录，且不相干目录不认",
+                    MainForm.ModelDirCoveredByModelPath("models", q4)
+                    && !MainForm.ModelDirCoveredByModelPath("other-dir", q4));
                 long wantBytes = ModelSize.TotalBytes(ModelSize.ModelBytes(new[] { strataFile, pleFile }), 0, 0);
                 Check("DEC-233 .strata 档的大小估算把 --model 与 --ple-gguf 都算进模型体积（不再为空）",
                     ok is not null && ok.SizeText == "~" + ModelSize.Format(wantBytes),
                     $"实得 {ok?.SizeText}，应为 ~{ModelSize.Format(wantBytes)}");
+                var gs = One("glimmer-size");
+                long wantGlimmer = ModelSize.TotalBytes(
+                    ModelSize.ModelBytes(new[] { glimmerGguf }), 400 + 500 + 600, 0);
+                Check("Muse-Glimmer 估算含 --draft / --mmproj / vision.mmproj，且 KV 不套全层全上下文公式",
+                    gs is not null && gs.SizeText == "~" + ModelSize.Format(wantGlimmer),
+                    $"实得 {gs?.SizeText}，应为 ~{ModelSize.Format(wantGlimmer)}");
+                var mmOnly = One("glimmer-mmproj-only");
+                long wantMm = ModelSize.TotalBytes(ModelSize.ModelBytes(new[] { glimmerGguf }), 500, 0);
+                Check("只靠 --mmproj 认出的 Glimmer 档也不套全层全上下文 KV 公式",
+                    mmOnly is not null && mmOnly.SizeText == "~" + ModelSize.Format(wantMm),
+                    $"实得 {mmOnly?.SizeText}，应为 ~{ModelSize.Format(wantMm)}");
+                var vr = new Settings();
+                MainForm.ReadKnobsFromModel(q4Dir, "glimmer-vision-read", vr);
+                var va = new Settings();
+                MainForm.ReadKnobsFromModel(q4Dir, "glimmer-vision-arg", va);
+                Check("Glimmer 视觉读回：优先 glimmer_vision_device，缺时回退 --vision-mode",
+                    vr.Vision == "cpu" && va.Vision == "gpu", $"read={vr.Vision} arg={va.Vision}");
+                var gm = new Settings
+                {
+                    Root = q4Dir, Model = "glimmer-vision", Port = "8080", Host = "127.0.0.1",
+                    Context = "16384", Kv = "q8_0", Spec = "4", SpecMinP = "0.5",
+                    ExpertCache = "auto", Prefill = "auto", VramReserveMib = "0", Vision = "cpu",
+                };
+                bool gmOk = MainForm.BuildEffectiveConfig(gm, out var gmEff, out var gmErr);
+                var gmNode = gmOk && File.Exists(gmEff)
+                    ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(gmEff)) as System.Text.Json.Nodes.JsonObject
+                    : null;
+                var gmArgs = (gmNode?["args"] as System.Text.Json.Nodes.JsonArray)?
+                    .Select(x => x?.GetValue<string>() ?? "").ToList() ?? new List<string>();
+                int iMm = gmArgs.IndexOf("--mmproj");
+                Check("Glimmer 物化：剥 Qwen 旗标，--mmproj 回退模板路径，视觉写 glimmer_vision_device",
+                    gmNode is not null && iMm >= 0 && iMm + 1 < gmArgs.Count && gmArgs[iMm + 1] == glimmerMm
+                    && gmArgs.Contains("--vision-mode") && !gmArgs.Contains("--vision")
+                    && !gmArgs.Contains("--vram-reserve-mib")
+                    && gmNode?["glimmer_vision_device"]?.GetValue<string>() == "cpu"
+                    && gmNode?["glimmer_mmproj"]?.GetValue<string>() == glimmerMm,
+                    gmOk ? string.Join(" ", gmArgs) : gmErr);
             }
             finally { try { Directory.Delete(q4Dir, true); } catch { /* 临时目录删不掉不影响结论 */ } }
 
@@ -214,7 +301,8 @@ internal static partial class SelfTest
                 LlamaIni.FormatRuntimeVersion("version: 0.5.0-dev (build 11259, commit d280808f5)", ""));
             Check("版本解析：只有 build -> 退回 b 号", LlamaIni.FormatRuntimeVersion("", "b11259") == "b11259");
             Check("版本解析：只有版本无 build -> v0.5.0", LlamaIni.FormatRuntimeVersion("version: 0.5.0", "") == "v0.5.0");
-            var nativeGguf = Value(BaseArgs(target.ConfigPath), "--native") ?? "";
+            var nativeGguf = Value(BaseArgs(target.ConfigPath), "--native")
+                          ?? Value(BaseArgs(target.ConfigPath), "--model") ?? "";
             var meta = nativeGguf.Length > 0 ? GgufMeta.Read(nativeGguf) : null;
             W($"GGUF 元数据 {Path.GetFileName(nativeGguf)}: arch={meta?.Architecture} block={meta?.BlockCount} " +
               $"kvHeadsΣ={meta?.KvHeadsTotal()} kLen={meta?.KeyLength} vLen={meta?.ValueLength} interval={meta?.FullAttentionInterval}" +

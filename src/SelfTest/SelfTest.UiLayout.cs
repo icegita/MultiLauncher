@@ -118,8 +118,10 @@ internal static partial class SelfTest
                 // DEC-259 / DEC-260 / DEC-261（2026-12-23）：Ninfer 三槽（正名 qwen3.8/muse/qwen4）+ 只读引擎铭牌 + 过期定义大扫除 → 成批新功能升一档（0.1.16.1 → 0.1.17）。
                 // DEC-267 / DEC-268（2026-12-23）：Ninfer 行尾更新统一复用原三行更新窗 + Muse 7z 自动整套链（保留打开发布页兜底）→ 升一档发版（0.1.17 → 0.1.18）。
                 // DEC-268-6/7 + DEC-269 + BUG-097（2026-12-24）：Muse 跨点击续传、Strata 下拉去括号、自检夹具解耦 → 升末位（0.1.18 → 0.1.18.1）。
-                Check("版本号 = v0.1.18.1（csproj 0.1.18.1；DEC-268-6/7 + DEC-269 + BUG-097 那批，Muse 跨点击续传、下拉去括号与自检夹具解耦）",
-                    MainForm.VersionTag() == "v0.1.18.1", MainForm.VersionTag());
+                // DEC-270 + BUG-098（2026-12-26）：引擎更新子进程 no-reuse 补丁绕过 GitHub CDN 301→404 → 升末位（0.1.18.1 → 0.1.18.2）。
+                // DEC-271/272 + BUG-099/100（2026-12-26）：Muse-Glimmer 调优、显存估算补漏、视觉读侧闭环与审计收口 → 升末位（0.1.18.2 → 0.1.18.3）。
+                Check("版本号 = v0.1.18.3（csproj 0.1.18.3；DEC-271/272 + BUG-099/100 那批，Muse-Glimmer 调优与壳适配）",
+                    MainForm.VersionTag() == "v0.1.18.3", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——
