@@ -151,16 +151,19 @@ public partial class MainForm
             staging = AppStagingDir(tag);
             try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* 上一轮的残留删不掉就留着，下面按名字覆盖 */ }
             Directory.CreateDirectory(staging);
-            var pkg = Path.Combine(staging, string.IsNullOrEmpty(_appRemoteAssetName) ? "MultiLauncher.exe" : _appRemoteAssetName);
+            // 下载件放跨次续传缓存（staging 每趟重建，不能把半截包放里面）；落位时 File.Move 收掉缓存
+            var pkg = UpdateCachePath(_appRemoteAssetUrl,
+                string.IsNullOrEmpty(_appRemoteAssetName) ? "MultiLauncher.exe" : _appRemoteAssetName,
+                _appRemoteAssetSize);
             var shaFile = Path.Combine(staging, string.IsNullOrEmpty(_appRemoteShaName) ? "release.exe.sha256" : _appRemoteShaName);
 
             Log("$ 下载本程序新版本 " + tag + "：" + Path.GetFileName(pkg));
             string error;
             if (!Net.Download(_appRemoteAssetUrl, pkg, AppVenvPython(), out error,
                     (done, total) => ReportAppProgress("下载新版本", total > 0 ? (double)done / total : -1),
-                    () => _appCancelWanted))
+                    () => _appCancelWanted, _appRemoteAssetSize, keepPartialOnCancel: true))
             {
-                Log("本程序更新：下载失败，" + error);
+                Log("本程序更新：下载失败（半截包已留缓存，下次续传），" + error);
                 FinishAppUpgrade(false, error.Contains("取消") ? "cancel" : "download", staging);
                 return;
             }
@@ -176,7 +179,8 @@ public partial class MainForm
             var got = Sha256OfFile(pkg);
             if (want.Length == 0 || !string.Equals(want, got, StringComparison.OrdinalIgnoreCase))
             {
-                Log($"本程序更新：校验失败 —— sha256 对不上（期望 {want}，实得 {got}）。一个字节没动。");
+                TryDeleteTree(pkg);
+                Log($"本程序更新：校验失败 —— sha256 对不上（期望 {want}，实得 {got}）；坏包已删，一个字节没动。");
                 FinishAppUpgrade(false, "verify", staging);
                 return;
             }
@@ -184,7 +188,8 @@ public partial class MainForm
             var ver = FileVersionOf(pkg);
             if (!AppExeVersionMatches(ver, tag))
             {
-                Log($"本程序更新：校验失败 —— 下载件的版本「{(ver.Length > 0 ? ver : "读不出来")}」与探到的 {tag} 不符。一个字节没动。");
+                TryDeleteTree(pkg);
+                Log($"本程序更新：校验失败 —— 下载件的版本「{(ver.Length > 0 ? ver : "读不出来")}」与探到的 {tag} 不符；坏包已删，一个字节没动。");
                 FinishAppUpgrade(false, "verify", staging);
                 return;
             }

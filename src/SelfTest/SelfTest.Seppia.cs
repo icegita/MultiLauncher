@@ -441,5 +441,14 @@ internal static partial class SelfTest
             && mi.Sha256 == "14821e1e5f01cf777b140ae40d303fdc0c219b78c002ac09db966a7549636f4f"
             && mi.FileName == "seppia-windows-x86_64-cu134.zip",
             mi?.ToString() ?? "null");
+
+        // S-24c：手动安装成功后走全链统一收口问是否删本地安装包；只有点「删除」才动用户挑的文件（实跑目录无源码时 -1 跳过扫描）。
+        var askHook = CodeHits("ApplySeppiaZip(src, newTag, () => " + "OfferDeleteUpdatePackages");
+        Check("S-24c 手动安装成功后问是否删本地安装包，只有点「删除」才动文件（统一收口挂接）",
+            !MainForm.UpdatePackageDeleteWanted(DialogResult.No)
+            && !MainForm.UpdatePackageDeleteWanted(DialogResult.Cancel)
+            && MainForm.UpdatePackageDeleteWanted(DialogResult.Yes)
+            && askHook is -1 or 1,
+            "挂接命中 " + askHook);
     }
 }

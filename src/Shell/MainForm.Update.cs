@@ -19,6 +19,72 @@ public partial class MainForm
 {
     const string RepoApi = "https://api.github.com/repos/Niko1221/Strata";
 
+    /// <summary>跨次续传缓存的家 = <c>data\tmp\update-dl\</c>（超 3 天没人动由兜底扫收走）。
+    /// Muse 那条既有 <see cref="MuseDownloadCacheDir"/> 自检钉住了路径，保持不动；其余全部更新链共用这一家。
+    /// 文件名由 <see cref="Net.CacheFileName"/> 按「叶子名 + 体积 + sha 前 12 位 + URL 指纹」定，
+    /// 远端换包就换名，绝不复用旧半截包。</summary>
+    internal static string UpdateDownloadCacheDir() => Path.Combine(TempDir(), "update-dl");
+    internal static string UpdateCachePath(string url, string name, long size = 0, string sha = "") =>
+        Path.Combine(UpdateDownloadCacheDir(), Net.CacheFileName(url, name, size, sha));
+
+    // ---------------- DEC-275：全链统一的「成功后问一句是否删安装包 / 压缩包」 ----------------
+    // 所有更新链（含以后接入的新引擎）共用这一个收口：内置下载的缓存包、用户手动挑的本地包、
+    // Muse 的 7z 分卷都从这里过；只有点「删除」才删，「保留」/关窗一个字节都不动。
+    // 失败、取消、校验不过不进这里 —— 半截包留给 Range 续传，坏包由调用方当场删掉。
+    /// <summary>按进程自检闸：自检与出图台不弹这个确认框（在 SelfTest.RunBody 与 UiPreviewForm.Run 入口点名）。</summary>
+    internal static bool UpdatePackageDeletePromptDisabledForTest;
+
+    /// <summary>只有点「删除」才动本地包；「保留」/关窗/取消一律不碰。</summary>
+    internal static bool UpdatePackageDeleteWanted(DialogResult answer) => answer == DialogResult.Yes;
+
+    /// <summary>过滤出确实存在、去重后的包路径（纯函数，供自检穷举）。</summary>
+    internal static string[] ExistingUpdatePackages(IEnumerable<string>? paths) =>
+        (paths ?? Array.Empty<string>())
+            .Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <summary>更新成功后问一句：刚下载 / 使用的安装包要删掉吗？
+    /// 未来新引擎只要把下载件交给 <see cref="UpdateCachePath"/>、成功那一支调这一个方法，就自动带上这条提示。
+    /// log = 对应模块的日志入口；onDone = 答完之后跑的收尾（不传则由调用方自己收尾）。</summary>
+    void OfferDeleteUpdatePackages(string title, Action<string> log, IEnumerable<string>? paths, Action? onDone = null)
+    {
+        var list = ExistingUpdatePackages(paths);
+        if (list.Length == 0) { onDone?.Invoke(); return; }
+        if (UpdatePackageDeletePromptDisabledForTest)
+        {
+            log("安装包保留在：" + string.Join("、", list.Select(Path.GetFileName)));
+            onDone?.Invoke();
+            return;
+        }
+        UiPost(() =>
+        {
+            try
+            {
+                long bytes = 0;
+                foreach (var p in list) { try { bytes += new FileInfo(p).Length; } catch { /* 体积只是给人看 */ } }
+                var names = string.Join("、", list.Select(Path.GetFileName));
+                var r = Dialogs.Confirm(this, title,
+                    $"刚下载 / 使用的安装包 {bytes / 1048576.0:F1} MB 要删掉吗？删掉不影响已装好的引擎，留着会占空间（内置下载缓存最多留 3 天）。",
+                    list.Length == 1 ? list[0] : names,
+                    yes: "删除", no: "保留", danger: true, enterNo: true);   // 破坏性动作：回车与 Esc 都是「保留」
+                if (UpdatePackageDeleteWanted(r))
+                {
+                    var removedNames = new List<string>();
+                    foreach (var p in list)
+                    {
+                        try { File.Delete(p); removedNames.Add(Path.GetFileName(p)); }
+                        catch (Exception ex) { log("安装包没删掉（留着也无妨）: " + Path.GetFileName(p) + " —— " + ex.Message); }
+                    }
+                    log(removedNames.Count > 0
+                        ? $"已删除 {removedNames.Count} 个安装包：{string.Join("、", removedNames)}"
+                        : "安装包一个都没删掉（留着也无妨）");
+                }
+                else log("安装包保留在：" + names);
+            }
+            finally { onDone?.Invoke(); }   // 弹窗异常也必须收尾，绝不把 busy 永久卡住
+        });
+    }
+
     /// <summary>DEC-110④：Strata 的更新源搬进设置页那一格（以前只有 <see cref="RepoApi"/> 这个字面量）。
     /// 留空或认不出 owner/repo = **回落到默认那一头**，不因为一格填坏把整条检查弄瘫（口径同 DEC-067"没这条校验就当没这条"）。
     /// 解析走 <see cref="LlamaReleasesApi"/> 那一个家（网页地址与 api 地址都吃），别再抄一份正则。</summary>

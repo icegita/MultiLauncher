@@ -81,7 +81,7 @@ public partial class MainForm
     }
 
     /// <summary>① 的收尾：更新链在 tmp 里留下的**解压目录**，跑完（成没成都）收掉。
-    /// 下载包不在这里删 —— llama 那条链完事会问一句「刚下载的压缩包要删吗」（DEC-049 的形状），
+    /// 下载包不在这里删 —— 全链成功后统一走 <c>OfferDeleteUpdatePackages</c> 问一句「要删吗」（DEC-275），
     /// 留不留归用户；历次留下的老包由 ③ 按年龄收。</summary>
     internal static bool CleanupStagingDir(string? ext) => ext is not null && TryDeleteTree(ext);
 

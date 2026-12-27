@@ -353,6 +353,9 @@ public partial class MainForm
         // 各删一次，成功路径与"结构异常""校验不过"那几条都留着 = 实测 data\tmp 里 5 个 strata-update-* 共 160 MB
         // 的来历。**按整条路收，不是按某一条分支收**（DEC-111 那条"护栏要看它挡的是不是整条路"的同族账）。
         string? ext = null;
+        bool applied = false, skippedSync = false; // 只有真装好了才问删安装包；半截包留着下次续传
+        var doneTag = _remoteTag;                  // FinishUpgrade 会清 _remoteTag，收尾问删包时得用快照
+        string zip = "";
         try
         {
             // DEC-138（D-7）：这里原来开头就 `old.WaitForExit(20000)`（服务在入口那一击已经被停掉了）。
@@ -360,16 +363,16 @@ public partial class MainForm
             // 2026-11-24（DEC-229）：python 与 setup 的工作目录按布局解析（新布局在 terminal\ 下）。
             var layout = StrataLayout.Resolve(s.Root);
             var python = layout.Python;
-            var zip = Path.Combine(TempDir(), "strata-" + _remoteVersion + ".zip");
+            zip = UpdateCachePath(_remoteZipUrl, "strata-" + _remoteVersion + ".zip");
             LogS($"$ 下载 {_remoteTag} 源码包…");
             string error;
             _strataCancelWanted = false;
             ReportProgress(true, "下载源码包", -1);
             if (!Net.Download(_remoteZipUrl, zip, python, out error,
                     (done, total) => ReportProgress(true, "下载源码包", total > 0 ? (double)done / total : -1),
-                    CancelRequested(true)))
+                    CancelRequested(true), keepPartialOnCancel: true))
             {
-                LogS("下载失败: " + error);
+                LogS("下载失败（半截包已留缓存，下次续传）: " + error);
                 FinishUpgrade(false, error.Contains("取消") ? "cancel" : "download");
                 return;
             }
@@ -381,7 +384,7 @@ public partial class MainForm
             if (!ExtractWithProgress(zip, ext, (i, n) => ReportProgress(true, "解压", (double)i / n), CancelRequested(true)))
             {
                 try { Directory.Delete(ext, true); } catch { /* 半截目录删不掉就算了 */ }
-                LogS("已取消：还没往 Strata 目录里覆盖任何东西，本机保持原样（下载的包留在 data 的 tmp 里）。");
+                LogS("已取消：还没往 Strata 目录里覆盖任何东西，本机保持原样（这一趟下全的包留着下次续传或兜底扫收）。");
                 FinishUpgrade(false, "cancel");
                 return;
             }
@@ -470,7 +473,7 @@ public partial class MainForm
             {
                 LogS("按你的选择（DEC-232）：这次只覆盖源码，不同步引擎 —— 要升引擎到设置页「引擎更新」单独跑，"
                     + "或下次勾上「同时更新引擎」再升。");
-                FinishUpgrade(true, EngineSkipStage);
+                applied = true; skippedSync = true;   // 真成功，收尾由 onDone 调 FinishUpgrade
                 return;
             }
             ReportProgress(true, "同步官方预编译引擎", -1);
@@ -490,9 +493,16 @@ public partial class MainForm
                 return;
             }
             var engineRun = RunStrataEngineUpdate(layout, s.Root);
-            if (engineRun.Code == 0) LogS("引擎已同步为最新官方引擎（版本号见设置页「版本」行）");
-            else LogS($"引擎同步失败（exit code {engineRun.Code}）：源码已更新，可到设置页「引擎更新」重试；详见日志");
-            FinishUpgrade(engineRun.Code == 0, "engine");
+            if (engineRun.Code == 0)
+            {
+                LogS("引擎已同步为最新官方引擎（版本号见设置页「版本」行）");
+                applied = true;                       // 源码与引擎都成了，才进删包收口
+            }
+            else
+            {
+                LogS($"引擎同步失败（exit code {engineRun.Code}）：源码已更新，可到设置页「引擎更新」重试；详见日志");
+                FinishUpgrade(false, "engine");      // 失败：不弹删包框，半截/整包留着供重试
+            }
         }
         catch (Exception ex)
         {
@@ -502,7 +512,10 @@ public partial class MainForm
         finally
         {
             // DEC-114①：成功、失败、取消、异常四条路都从这里过 —— 解压目录（实测单份 20~41 MB）不再留在 data\tmp。
-            // 下载包照旧不动（llama 那条链的形状 = 问一句要不要删，留不留归用户），历次老包由启动兜底扫按年龄收。
+            // 装好了才问一句删不删安装包；收尾交给 onDone（忙态覆盖整个删包决策），失败/取消留半截包供 Range 续传。
+            if (applied)
+                OfferDeleteUpdatePackages("Strata 已更新到 " + doneTag, LogS, new[] { zip },
+                    () => FinishUpgrade(true, skippedSync ? EngineSkipStage : "engine"));
             CleanupStagingDir(ext);
         }
     }
@@ -534,7 +547,7 @@ public partial class MainForm
                 // 用户主动停的：别弹红警告，只回显一句（现有安装一点没动）
                 SetUpdateInfo("已取消", UiTheme.TextMuted);
                 // DEC-066：更新窗关掉后流程照跑（DEC-058），取消的那一刻可能一个窗都没开着 —— 给一条提示收口
-                Toast.Show(this, "已取消升级：本机一点没动，半截包已删掉", Toast.Kind.Info);
+                Toast.Show(this, "已取消升级：本机一点没动，半截包已留缓存下次续传", Toast.Kind.Info);
             }
             else if (stage == "download" || stage == "unzip" || stage == "verify" || stage == "exception")
             {

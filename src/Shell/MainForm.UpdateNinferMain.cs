@@ -304,19 +304,18 @@ public partial class MainForm
         {
             string? stage = null;
             string backupDir = "";
+            bool applied = false;                   // 只有装好了才问删安装包；半截包留着下次续传
             var written = new List<string>();       // 这一趟新建的文件（回滚时按它删掉）
-            var zip = Path.Combine(TempDir(), "ninfer-main-update.zip");
+            var zip = UpdateCachePath(url, asset, wantSize, wantSha);
             try
             {
-                try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 下面下载会覆盖 */ }
                 ReportNinferProgress("下载 " + asset, -1);
                 if (!Net.Download(url, zip, StrataLayout.FindPython(_config.Current.Root), out var derr,
                         (got, total) => ReportNinferProgress("下载 " + asset, total > 0 ? (double)got / total : -1),
-                        () => _ninferCancelWanted))
+                        () => _ninferCancelWanted, wantSize, keepPartialOnCancel: true))
                 {
-                    try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 半截包删不掉也绝不覆盖 */ }
-                    if (_ninferCancelWanted) { LogN("已取消新引擎更新（半截包已删，本机一点没碰）"); SetNinferInfo("已取消", UiTheme.TextMuted); }
-                    else { LogN("下载失败: " + derr); SetNinferInfo("下载失败", System.Drawing.Color.Firebrick); }
+                    if (_ninferCancelWanted) { LogN("已取消新引擎更新（半截包已留缓存，下次续传；本机一点没碰）"); SetNinferInfo("已取消", UiTheme.TextMuted); }
+                    else { LogN("下载失败（半截包已留缓存，下次续传）: " + derr); SetNinferInfo("下载失败", System.Drawing.Color.Firebrick); }
                     return;
                 }
                 // 校验：比体积再比摘要（Release 资产带 digest；不符就删包收手 = 本机零影响）
@@ -382,6 +381,7 @@ public partial class MainForm
                 if (newSha.Length == 0) LogN("新 exe 的 sha256 没算出来：「版本」那一行会按引擎自报的构建串显示，升级本身已经完成");
                 var kept = DisplayDataPath(backupDir);
                 LogN($"Qwen4 引擎已换到 {newTag}（旧的一套在 {kept}；exe 与那几个 DLL 整套一起换）。");
+                applied = true;
                 UiPost(() =>
                 {
                     if (newSha.Length > 0)
@@ -408,9 +408,10 @@ public partial class MainForm
             }
             finally
             {
-                try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 半截包删不掉不影响结论 */ }
                 CleanupStagingDir(stage);
-                FinishNinfer();
+                // 装好了才问删包，收尾交给 onDone（忙态覆盖整个删包决策）；半截包留给下次 Range 续传
+                if (applied) OfferDeleteUpdatePackages("Qwen4 引擎已升级到 " + newTag, LogN, new[] { zip }, FinishNinfer);
+                else FinishNinfer();
             }
         });
     }

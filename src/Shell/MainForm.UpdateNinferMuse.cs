@@ -20,7 +20,7 @@ public partial class MainForm
     // ---------------- 纯函数：跨次复用的 Muse 下载缓存 ----------------
     // 804 MB 分卷在 GitHub CDN 上长连接频繁被 RST，单次点击内的重试预算常不够下齐。
     // 缓存固定落在 data\tmp\ninfer-muse-dl，文件名绑定「资产叶子名 + 远端体积 + sha 指纹」：
-    // 同一份包跨点击续传，远端换包则用新文件名、绝不复用旧半截包；升级成功才删，失败保留。
+    // 同一份包跨点击续传，远端换包则用新文件名、绝不复用旧半截包；升级成功才问一句删不删，失败保留。
 
     internal static string MuseDownloadCacheDir() => Path.Combine(TempDir(), "ninfer-muse-dl");
 
@@ -487,9 +487,10 @@ public partial class MainForm
             finally
             {
                 CleanupStagingDir(stageRoot);
+                // 升级成功才问删已用缓存，收尾交给 onDone（忙态覆盖整个删包决策）；失败/取消留着续传
                 if (upgradeDone)
-                    foreach (var p in usedParts) TryDeleteTree(p);  // 升级成功才收已用缓存，失败/取消留着续传
-                FinishNinfer();
+                    OfferDeleteUpdatePackages("Muse 引擎已升级到 " + newTag, LogN, usedParts, FinishNinfer);
+                else FinishNinfer();
             }
         });
     }

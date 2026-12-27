@@ -411,18 +411,17 @@ public partial class MainForm
         LogP($"$ 开始升级 Seppia → {newTag}（{asset}；旧的一套先备份到 data\\backup\\seppia-exe）");
         _ = Task.Run(() =>
         {
-            var zip = Path.Combine(TempDir(), "seppia-update.zip");
+            var zip = UpdateCachePath(url, asset, wantSize, wantSha);
             try
             {
-                try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 下面下载会覆盖 */ }
                 ReportSeppiaProgress("下载 " + asset, -1);
                 if (!Net.Download(url, zip, StrataLayout.FindPython(_config.Current.Root), out var derr,
                         (got, total) => ReportSeppiaProgress("下载 " + asset, total > 0 ? (double)got / total : -1),
-                        () => _seppiaCancelWanted))
+                        () => _seppiaCancelWanted, wantSize, keepPartialOnCancel: true))
                 {
-                    try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 半截包删不掉也绝不覆盖 */ }
-                    if (_seppiaCancelWanted) { LogP("已取消 Seppia 更新（半截包已删，本机一点没碰）"); SetSeppiaInfo("已取消", UiTheme.TextMuted); }
-                    else { LogP("下载失败: " + derr); SetSeppiaInfo("下载失败", System.Drawing.Color.Firebrick); NoteSeppiaDownloadFailure("下载失败: " + derr); }
+                    if (_seppiaCancelWanted) { LogP("已取消 Seppia 更新（半截包已留缓存，下次续传；本机一点没碰）"); SetSeppiaInfo("已取消", UiTheme.TextMuted); }
+                    else { LogP("下载失败（半截包已留缓存，下次续传）: " + derr); SetSeppiaInfo("下载失败", System.Drawing.Color.Firebrick); NoteSeppiaDownloadFailure("下载失败: " + derr); }
+                    FinishSeppia();
                     return;
                 }
                 if (!Net.VerifyDownload(zip, wantSize, wantSha, out var verr))
@@ -432,24 +431,22 @@ public partial class MainForm
                     SetSeppiaInfo("校验没过，没升级", System.Drawing.Color.Firebrick);
                     UiPost(() => Toast.Show(this, "校验没过，没有升级：" + verr, Toast.Kind.Error));
                     NoteSeppiaDownloadFailure(verr);
+                    FinishSeppia();
                     return;
                 }
                 ReportSeppiaProgress("校验通过（sha256 与 release 资产 digest 一致）", -1);
-                ApplySeppiaZip(zip, newTag);
+                ApplySeppiaZip(zip, newTag, () => OfferDeleteUpdatePackages("Seppia 已升级到 " + newTag, LogP, new[] { zip }, FinishSeppia));
             }
-            finally
-            {
-                try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 半截包删不掉不影响结论 */ }
-                FinishSeppia();
-            }
+            catch { FinishSeppia(); }   // 收尾统一由 ApplySeppiaZip 负责；这里只兜不可预期的入口异常
         });
     }
 
     /// <summary>zip 已下载并校验过：解包计划 → 停引擎 → 整套备份 → 覆盖 bin 与许可 → --version 探测 → 失败回滚。
-    /// 不删 zip（内置下载那份临时包由 SeppiaUpgrade 收尾删；用户挑的本地包一个字不动）。</summary>
-    void ApplySeppiaZip(string zip, string newTag)
+    /// 成功时才调 onSuccess（内置下载与手动安装都由它走统一收口问一句留不留安装包）。</summary>
+    void ApplySeppiaZip(string zip, string newTag, Action? onSuccess = null)
     {
         string stage = "", backupDir = "";
+        bool finishHandedOff = false;   // 同一线程置位/判断，成功把收尾交给删包框的 onDone，其余分支这里收
         var written = new List<string>();
         var dir = (_config.Current.SeppiaDir ?? "").Trim();
         var exe = SeppiaExePath(_config.Current);
@@ -522,13 +519,23 @@ public partial class MainForm
             var kept = DisplayDataPath(backupDir);
             LogP($"Seppia 已升级到 {newTag}（旧的一套在 {kept}；bin 与许可文件整套一起换，新版本自报 {nowLine}）");
             ClearSeppiaFailures();
+            if (onSuccess is not null) finishHandedOff = true;   // 成功收尾交给删包框的 onDone
             UiPost(() =>
             {
-                SetSeppiaInfo("已升级到 " + newTag, System.Drawing.Color.Green);
-                Toast.Show(this, "Seppia 已升级到 " + newTag, Toast.Kind.Ok);
-                ClearSeppiaOffer();
-                RefreshModels(SeppiaKey);
-                RefreshVersions();
+                try
+                {
+                    SetSeppiaInfo("已升级到 " + newTag, System.Drawing.Color.Green);
+                    ClearSeppiaOffer();
+                    RefreshModels(SeppiaKey);
+                    RefreshVersions();
+                    Toast.Show(this, "Seppia 已升级到 " + newTag, Toast.Kind.Ok);
+                }
+                finally
+                {
+                    // 前置 UI 动作万一抛异常，收尾也不能被吞掉（否则 finishHandedOff 把 busy 永久卡住）
+                    if (onSuccess is not null) onSuccess();   // 内置下载与手动安装都走统一收口问留不留安装包
+                    else FinishSeppia();
+                }
             });
         }
         catch (Exception ex)
@@ -541,7 +548,11 @@ public partial class MainForm
             }
             SetSeppiaInfo("升级出错", System.Drawing.Color.Firebrick);
         }
-        finally { CleanupStagingDir(stage); }
+        finally
+        {
+            CleanupStagingDir(stage);
+            if (!finishHandedOff) FinishSeppia();
+        }
     }
 
     // ---------------- 引擎回退（设置页「引擎回退 · 恢复…」） ----------------

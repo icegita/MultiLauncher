@@ -139,6 +139,8 @@ internal static partial class SelfTest
         // 判据走纯函数喂样本 + 证人位（AppProbeRunsForTest 恒 0），不靠真联网。
         MainForm.AppUpdateProbeDisabledForTest = true;
         MainForm.AppSelfReplaceDisabledForTest = true;
+        // DEC-275：成功后的「是否删安装包」确认框按进程收口，自检一律不弹、不删用户文件。
+        MainForm.UpdatePackageDeletePromptDisabledForTest = true;
         // DEC-127⑥（他点名："自检时经常弹『界面参数已保存』,这是必要的还是什么其他原因?能不能不弹这个"）：
         // 不必要 —— 自检里 `SaveParameterEditsForTest` 就是要点那一次**真保存**才能断"落盘"，而 toast 是给人的落点，
         // 宿主窗没显示时它会退回屏幕工作区照样 Show()，于是他在旁边看它一条一条闪（同 DEC-111② 那一族：按进程收口）。

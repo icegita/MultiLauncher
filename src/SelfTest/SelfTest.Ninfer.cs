@@ -1372,6 +1372,142 @@ internal static partial class SelfTest
                     && Net.DownloadShouldReset(10, 10, 0, 0)
                     && Net.DownloadShouldReset(1001, 10, 1000, 0), "续传策略");
 
+                // 2026-12-27（DEC-273）：把 Muse 那条跨次缓存续传推广到全链（网络环境不稳）
+                var dnUrl = "https://example.invalid/pkg-a.zip";
+                var dnName = Net.CacheFileName(dnUrl, "dir/pkg-a.zip", 12345, "sha256:ABCDEF0123456789ffff");
+                Check("DEC-273-1 全链跨次下载缓存命名：统一家 update-dl，叶子名+体积+sha 前 12 位+URL 指纹，换包不复用旧半截包",
+                    dnName.StartsWith("pkg-a.zip.12345.abcdef012345.", StringComparison.Ordinal)
+                    && dnName.EndsWith(".part", StringComparison.Ordinal)
+                    && dnName == Net.CacheFileName(dnUrl, "dir\\pkg-a.zip", 12345, "abcdef0123456789ffff")
+                    && dnName != Net.CacheFileName(dnUrl + "?v=2", "dir/pkg-a.zip", 12345, "sha256:ABCDEF0123456789ffff")
+                    && dnName != Net.CacheFileName(dnUrl, "dir/pkg-a.zip", 12346, "sha256:ABCDEF0123456789ffff")
+                    && dnName != Net.CacheFileName(dnUrl, "dir/pkg-a.zip", 12345, "sha256:0000000000000000ffff")
+                    && Net.CacheFileName(dnUrl, "../evil.exe", 10, "").StartsWith("evil.exe.10.nosha.", StringComparison.Ordinal)
+                    && MainForm.UpdateDownloadCacheDir() == Path.Combine(MainForm.TempDir(), "update-dl")
+                    && Path.GetDirectoryName(MainForm.UpdateCachePath(dnUrl, "pkg-a.zip", 12345)) == MainForm.UpdateDownloadCacheDir(),
+                    dnName);
+
+                var dnProbeDir = Path.Combine(MainForm.TempDir(), "selftest-dl-cache-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    Directory.CreateDirectory(dnProbeDir);
+                    var dnPart = Path.Combine(dnProbeDir, "part.bin");
+                    File.WriteAllBytes(dnPart, new byte[1234]);
+                    bool dnHit = Net.Download("https://example.invalid/selftest-only", dnPart,
+                        Path.Combine(dnProbeDir, "no-python.exe"), out var dnErr,
+                        expectSize: 1234, keepPartialOnCancel: true);
+                    Check("DEC-273-2 跨次缓存命中：同长半截包直接认账、不删文件、不联网重试",
+                        dnHit && dnErr.Length == 0 && File.Exists(dnPart) && new FileInfo(dnPart).Length == 1234,
+                        dnErr);
+                }
+                finally { MainForm.TryDeleteTree(dnProbeDir); }
+
+                // -1 = 实跑目录没有源码可扫（与 CodeHits 同口径）；开发目录必须严格 7 条，漏一条即红。
+                Check("DEC-273-3 七条大包下载链全部开启跨次缓存（源码扫描，漏一条即红）",
+                    CachedDownloadCallCount() is -1 or 7, CachedDownloadCallCount().ToString());
+
+                // 2026-12-27（DEC-275）：成功后问一句是否删安装包，全链统一收口（含以后接入的新引擎）。
+                var pkgListDir = Path.Combine(MainForm.TempDir(), "selftest-pkg-list-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    Directory.CreateDirectory(pkgListDir);
+                    var pkgA = Path.Combine(pkgListDir, "a.zip");
+                    var pkgB = Path.Combine(pkgListDir, "b.7z.001");
+                    File.WriteAllText(pkgA, "x");
+                    File.WriteAllText(pkgB, "y");
+                    var listed = MainForm.ExistingUpdatePackages(new[] { "", "  ", Path.Combine(pkgListDir, "none.zip"), pkgA, pkgA.ToUpperInvariant(), pkgB, null! });
+                    Check("DEC-275-2 删包名单只收确实存在且去重的文件（空路径/不存在的绝不进名单）",
+                        listed.Length == 2 && listed.Contains(pkgA) && listed.Contains(pkgB), listed.Length.ToString());
+                }
+                finally { MainForm.TryDeleteTree(pkgListDir); }
+
+                Check("DEC-275-1 七份更新链源码全部走统一「成功后问删安装包」收口（剥注释后逐份核对，未来加链不假红）",
+                    UnifiedDeletePromptChainCheck() is -1 or 1, UnifiedDeletePromptChainCheck().ToString());
+                Check("DEC-275-3 删包确认框回车与 Esc 都是「保留」（enterNo 只在统一收口启用，Confirm 真认这个参数）",
+                    ChainLineHits("MainForm.Update.cs", "enterNo: true") is -1 or 1
+                    && ChainLineHits("Dialogs.Manual.cs", "enterNo ? DialogResult.No : DialogResult.Yes") is -1 or 1,
+                    ChainLineHits("MainForm.Update.cs", "enterNo: true") + "/" +
+                    ChainLineHits("Dialogs.Manual.cs", "enterNo ? DialogResult.No : DialogResult.Yes"));
+                Check("DEC-275-4 Strata 的 applied 只在两处成功分支置位（引擎同步失败不弹删包框）",
+                    ChainLineHits("MainForm.UpdateWindow.cs", "applied = true;") is -1 or 2,
+                    ChainLineHits("MainForm.UpdateWindow.cs", "applied = true;").ToString());
+
             }
+    }
+
+    // DEC-273：扫 Shell 下所有更新链的 Net.Download 调用点，数开了跨次缓存的条数。
+    // needle 拆开拼，避免自检源码自己被扫进去；只认 MainForm.* 文件（自检文件不在其中）。
+    static int CachedDownloadCallCount()
+    {
+        var root = SourceDir();
+        if (root is null) return -1;
+        string call = "Net." + "Download(";
+        string flag = "keepPartial" + "OnCancel: true";
+        int cached = 0;
+        foreach (var f in SourceFiles(root))
+        {
+            if (!Path.GetFileName(f).StartsWith("MainForm.", StringComparison.OrdinalIgnoreCase)) continue;
+            string text;
+            try { text = File.ReadAllText(f); } catch { return -2; }
+            int at = 0;
+            while ((at = text.IndexOf(call, at, StringComparison.Ordinal)) >= 0)
+            {
+                int end = text.IndexOf(");", at, StringComparison.Ordinal);
+                if (end < 0) return -3;
+                if (text.Substring(at, end - at).Contains(flag, StringComparison.Ordinal)) cached++;
+                at = end + 2;
+            }
+        }
+        return cached;
+    }
+
+    // DEC-275：七份必需更新链源码（逐份核对，未来新增第 8 条不假红、注释冒充不算命中）。
+    static readonly string[] UpdateChainSources =
+    {
+        "MainForm.UpdateWindow.cs", "MainForm.LlamaUpdate.cs", "MainForm.UpdateNinferWin.cs",
+        "MainForm.UpdateNinferMain.cs", "MainForm.UpdateNinferMuse.cs",
+        "MainForm.UpdateSeppia.cs", "MainForm.UpdateSeppia.Manual.cs"
+    };
+
+    // DEC-275：-1 = 实跑目录无源码跳过；1 = 七份必需链剥注释后都真调了统一收口；0 = 有缺失。
+    // needle 拆开拼，避免自检源码自己被扫进去。
+    static int UnifiedDeletePromptChainCheck()
+    {
+        if (SourceDir() is null) return -1;
+        string call = "OfferDelete" + "UpdatePackages(";
+        foreach (var name in UpdateChainSources)
+            if (ChainLineHits(name, call) <= 0) return 0;
+        return 1;
+    }
+
+    // 按文件剥注释数 needle 命中（与 CodeHits 同口径：块注释 /* */、行注释与行尾注释都不算，URL 里的 // 不算）。
+    // -1 = 实跑目录无源码；-2/-3 = 文件读不到。
+    static int ChainLineHits(string fileName, string needle)
+    {
+        var root = SourceDir();
+        if (root is null) return -1;
+        var f = FindSource(root, fileName);
+        if (f is null) return -2;
+        string text;
+        try { text = File.ReadAllText(f); } catch { return -3; }
+        // 块注释换成等量换行，行号不变；避免 /* OfferDeleteUpdatePackages( */ 冒充真调用。
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"/\*[\s\S]*?\*/",
+            m => new string('\n', m.Value.Count(c => c == '\n')));
+        string[] lines = text.Split('\n');
+        int hits = 0;
+        foreach (var raw in lines)
+        {
+            var line = raw.TrimStart();
+            if (line.StartsWith("//")) continue;
+            int cut = -1;
+            for (int i = line.IndexOf("//", StringComparison.Ordinal); i >= 0; i = line.IndexOf("//", i + 2, StringComparison.Ordinal))
+            {
+                if (i > 0 && line[i - 1] == ':') continue;
+                cut = i; break;
+            }
+            if (cut >= 0) line = line[..cut];
+            if (line.Contains(needle, StringComparison.Ordinal)) hits++;
+        }
+        return hits;
     }
 }

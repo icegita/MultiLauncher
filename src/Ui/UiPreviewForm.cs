@@ -130,6 +130,7 @@ internal sealed partial class UiPreviewForm : Form
         // 与"外部服务"那一档同一条口径：屏幕上的形状不许取决于上游今天发了什么）；更不许换掉自己。
         MainForm.AppUpdateProbeDisabledForTest = true;
         MainForm.AppSelfReplaceDisabledForTest = true;
+        MainForm.UpdatePackageDeletePromptDisabledForTest = true;   // DEC-275：出图台也不弹删包确认框
         // DEC-097③④：出图台也不做那两趟有副作用的读取（读 1.5 GB 的 exe 算 sha / 进 VM 起 WSL），版本行拍缓存值那一档。
         // DEC-138（E-5）：这一道以前写在下面那个 try 的**最后一条** —— 前面任一 CreateDirectory / File.Copy 抛了，
         // catch 把它一起吞掉，闸就没上，探针真去读那支 1.5 GB 的文件、甚至把虚拟机拉起来。

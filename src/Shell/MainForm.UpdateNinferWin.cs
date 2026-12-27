@@ -294,19 +294,17 @@ public partial class MainForm
         LogN($"$ 开始升级 Ninfer 引擎 → {newTag}（只换 {asset}；DLL 与目录里其它东西一律不动）");
         _ = Task.Run(() =>
         {
-            var tmp = Path.Combine(TempDir(), Path.GetFileName(asset));   // DEC-136（B-7）：远端给的资产名一律先收成叶子名再拼落盘路径
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* 半截文件下面会重删 */ }
+            var tmp = UpdateCachePath(url, asset, wantSize, wantSha);   // 跨次续传：指纹文件名，换包不复用旧半截包
             // ② 下载（只有这一档 + 下一档能取消）
             ReportNinferProgress("下载 " + asset, -1);
             var dl = Net.Download(url, tmp, StrataLayout.FindPython(_config.Current.Root),
                 out var derr,
                 (got, total) => ReportNinferProgress("下载 " + asset, total > 0 ? (double)got / total : -1),
-                () => _ninferCancelWanted);
+                () => _ninferCancelWanted, wantSize, keepPartialOnCancel: true);
             if (!dl)
             {
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* 删不动就算了，下次覆盖 */ }
-                if (_ninferCancelWanted) { LogN("已取消 Ninfer 更新（半截包已删，本机一点没碰）"); SetNinferInfo("已取消", UiTheme.TextMuted); }
-                else { LogN("下载失败: " + derr); SetNinferInfo("下载失败", System.Drawing.Color.Firebrick); }
+                if (_ninferCancelWanted) { LogN("已取消 Ninfer 更新（半截包已留缓存，下次续传；本机一点没碰）"); SetNinferInfo("已取消", UiTheme.TextMuted); }
+                else { LogN("下载失败（半截包已留缓存，下次续传）: " + derr); SetNinferInfo("下载失败", System.Drawing.Color.Firebrick); }
                 FinishNinfer();
                 return;
             }
@@ -355,7 +353,6 @@ public partial class MainForm
                 FinishNinfer();
                 return;
             }
-            try { File.Delete(tmp); } catch { /* 半截临时包删不掉不影响结论 */ }
             var ver = newTag;
             var exeBakHome = DisplayDataPath(RealNinferExeBackupDir());
             LogN($"Ninfer 引擎已换到 {ver}（旧的那只在 {exeBakHome}\\{bakName}，现在该目录留 {kept} 份）。" +
@@ -372,8 +369,8 @@ public partial class MainForm
                 Toast.Show(this, "Ninfer 引擎已升级到 " + ver, Toast.Kind.Ok);
                 ClearNinferOffer();
                 RefreshModels(NinferKey);       // 只重扫 Ninfer（DEC-097⑤）
+                OfferDeleteUpdatePackages("Ninfer 引擎已升级到 " + ver, LogN, new[] { tmp }, FinishNinfer);
             });
-            FinishNinfer();
         });
     }
 

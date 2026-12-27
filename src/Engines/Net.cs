@@ -33,6 +33,26 @@ internal static class Net
     // 纯函数：已有半截包时不再先试 HttpClient（本机 schannel 每轮第一时间 EOF），直接 Python 续传。
     internal static bool DownloadUseHttpFirst(long done) => done == 0;
 
+    /// <summary>跨次下载缓存的文件名（纯函数）：叶子名 + 体积 + sha 前 12 位 + URL 指纹。
+    /// 远端换包（URL / 体积 / 摘要任一变化）就换文件名，绝不复用旧半截包。</summary>
+    internal static string CacheFileName(string url, string name, long size, string sha)
+    {
+        var leaf = Path.GetFileName((name ?? "").Replace('\\', '/'));
+        var bad = Path.GetInvalidFileNameChars();
+        leaf = new string(leaf.Select(c => Array.IndexOf(bad, c) >= 0 ? '_' : c).ToArray());
+        if (leaf.Length == 0) leaf = "download";
+        if (leaf.Length > 80) leaf = leaf[^80..];
+        var hex = (sha ?? "").Trim();
+        int colon = hex.IndexOf(':');
+        if (colon >= 0) hex = hex[(colon + 1)..];
+        var fp = new string(hex.Where(Uri.IsHexDigit).ToArray()).ToLowerInvariant();
+        if (fp.Length > 12) fp = fp[..12];
+        if (fp.Length == 0) fp = "nosha";
+        var u = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url ?? ""));
+        var ufp = Convert.ToHexString(u.AsSpan(0, 4)).ToLowerInvariant();
+        return $"{leaf}.{size}.{fp}.{ufp}.part";
+    }
+
     // 下载 url 到 dest；成功返回 true，且**实际字节数与 Content-Length 逐字节对上**才算成功。
     // 中途断流（代理截断、连接被重置）不再当成"下完了"：保留半截包，按 Range 续传，最多 30 轮；
     // .NET HttpClient（schannel）先试一轮，不行退 Python（OpenSSL，本机对 GitHub 更稳）续传。
@@ -49,15 +69,16 @@ internal static class Net
         long done = 0, total = expectSize;
         int zeroRun = 0;
         var notes = new List<string>();
-        if (expectSize > 0)
+        // 跨次续传：缓存开关打开时先看 dest 上留的半截包（调用方用指纹文件名保证不与别的包串）
+        if (keepPartialOnCancel)
         {
             try
             {
                 if (File.Exists(dest))
                 {
                     long cached = new FileInfo(dest).Length;
-                    if (cached == expectSize) return true;   // 已下齐，交给调用方 sha256 校验
-                    if (cached > expectSize) TryDelete(dest); // 缓存比远端还长 = 串包，删掉重来
+                    if (expectSize > 0 && cached == expectSize) return true;   // 已下齐，交给调用方校验
+                    if (expectSize > 0 && cached > expectSize) TryDelete(dest); // 缓存比远端还长 = 串包，删掉重来
                     else done = cached;
                 }
             }
@@ -99,7 +120,7 @@ internal static class Net
         {
             long start = done;
             var req = new HttpRequestMessage(HttpMethod.Get, url);
-            if (start > 0 && total > 0) req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(start, null);
+            if (start > 0) req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(start, null);
             using var resp = Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
             resp.EnsureSuccessStatusCode();
             bool append = resp.StatusCode == System.Net.HttpStatusCode.PartialContent && start > 0;
@@ -160,7 +181,7 @@ internal static class Net
                     }
                     if (cancel is not null && cancel())
                     {
-                        // 用户取消：杀掉 Python 子进程、删掉半截文件，别把它当「网络失败」再报一遍
+                        // 用户取消：杀掉 Python 子进程，别把它当「网络失败」再报一遍；半截包留不留由 keepPartialOnCancel 定
                         try { p.Kill(true); } catch { /* 已经退了 */ }
                         cancelled = true;
                         break;
@@ -283,14 +304,23 @@ internal static class Net
         try { onProgress(done, total); } catch { /* 进度只是显示用的，不能把下载带崩 */ }
     }
 
-    const string PythonScript = @"import sys, time, urllib.request
+    const string PythonScript = @"import sys, time, urllib.error, urllib.request
 url, dest = sys.argv[1], sys.argv[2]
 start = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 total = int(sys.argv[4]) if len(sys.argv) > 4 else 0
-req = urllib.request.Request(url, headers={'User-Agent': 'MultiLauncher'})
-if start > 0 and total > 0:
-    req.add_header('Range', 'bytes=%d-' % start)
-with urllib.request.urlopen(req, timeout=180) as r:
+def open_range(pos):
+    req = urllib.request.Request(url, headers={'User-Agent': 'MultiLauncher'})
+    if pos > 0:
+        req.add_header('Range', 'bytes=%d-' % pos)
+    try:
+        return urllib.request.urlopen(req, timeout=180), pos
+    except urllib.error.HTTPError as e:
+        # 缓存恰好已下齐（416）或服务端不接受 Range：退回整包从头下，绝不把完整缓存当半截续
+        if e.code == 416 and pos > 0:
+            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'MultiLauncher'}), timeout=180), 0
+        raise
+r, start = open_range(start)
+with r:
     append = r.status == 206 and start > 0
     if not append:
         start = 0

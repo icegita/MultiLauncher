@@ -166,25 +166,25 @@ public partial class MainForm
                 FinishLlamaUpgrade(false, "");
                 return;
             }
-            zip = Path.Combine(TempDir(), _llamaRemoteAssetName);
-            try { if (File.Exists(zip)) File.Delete(zip); } catch { /* 覆盖不了会报在下载那步 */ }
+            zip = UpdateCachePath(_llamaRemoteAssetUrl, _llamaRemoteAssetName,
+                _llamaRemoteAssetSize, _llamaRemoteAssetSha256);
             var python = StrataLayout.FindPython(s.Root);   // DEC-229：.venv 位置按 Strata 布局解析
             _llamaCancelWanted = false;
             ReportProgress(false, "下载 llama.cpp 包", -1);
             if (!Net.Download(_llamaRemoteAssetUrl, zip, python, out var err,
                     (done, total) => ReportProgress(false, "下载 llama.cpp 包", total > 0 ? (double)done / total : -1),
-                    CancelRequested(false)))
+                    CancelRequested(false), _llamaRemoteAssetSize, keepPartialOnCancel: true))
             {
                 // DEC-061：取消不是失败（与 Strata 侧同一判据、同一口径的回显），以前一律报「更新失败」弹红字
                 if (err.Contains("取消"))
                 {
-                    LogL("已取消：半截包已由 Net.Download 删掉，llama.cpp 目录与设置都没动。");
+                    LogL("已取消：半截包已留缓存，下次续传；llama.cpp 目录与设置都没动。");
                     SetLlamaInfo("已取消", UiTheme.TextMuted);
-                    Toast.Show(this, "已取消更新：llama.cpp 目录与设置都没动，半截包已删掉", Toast.Kind.Info);
+                    Toast.Show(this, "已取消更新：llama.cpp 目录与设置都没动，半截包已留缓存下次续传", Toast.Kind.Info);
                     FinishLlamaUpgrade(false, "");
                     return;
                 }
-                LogL("下载失败: " + err);
+                LogL("下载失败（半截包已留缓存，下次续传）: " + err);
                 SetLlamaInfo("更新失败", System.Drawing.Color.Firebrick);
                 FinishLlamaUpgrade(false, "");
                 return;
@@ -231,7 +231,7 @@ public partial class MainForm
                 {
                     LogL("目标目录已存在且有 llama-server.exe：不再解压，直接把目录切过去");
                     ApplyLlamaDir(dst);
-                    AskAboutZip(zip, mb, dst, newTag);
+                    OfferDeleteUpdatePackages("llama.cpp 已更新到 " + newTag, LogL, new[] { zip }, () => FinishLlamaUpgrade(true, dst));
                     return;
                 }
                 LogL("目标目录已存在但里面没有 llama-server.exe：不动它，请到设置页换个 llama.cpp 目录再试（" + dst + "）");
@@ -287,7 +287,7 @@ public partial class MainForm
             }
             ApplyLlamaDir(dst);
             LogL($"已解压到新目录 {dst}（旧目录 {dir} 原样保留，想回去就在设置页把目录改回来）");
-            AskAboutZip(zip, mb, dst, newTag);
+            OfferDeleteUpdatePackages("llama.cpp 已更新到 " + newTag, LogL, new[] { zip }, () => FinishLlamaUpgrade(true, dst));
         }
         catch (Exception ex)
         {
@@ -299,7 +299,7 @@ public partial class MainForm
         {
             // DEC-114①：四条路（成功 / 包结构不认识 / 搬完缺 exe / 异常）都从这里过 —— 解压目录不留。
             // Move 成功那条 ext 已经被搬走了，CleanupStagingDir 这里就是"没这条目录、什么都不做"，不抛。
-            // zip 照旧问一句（AskAboutZip），留不留归用户。
+            // zip 照旧走统一收口问一句（OfferDeleteUpdatePackages），留不留归用户。
             CleanupStagingDir(ext.Length > 0 ? ext : null);
         }
     }
@@ -318,27 +318,6 @@ public partial class MainForm
             RefreshRunStateView();
             SetLlamaInfo("已更新", System.Drawing.Color.Green);
             ClearLlamaOffer();
-        }));
-    }
-
-    // DEC-061：标题里的版本号改成**参数**传入（在后台线程求值，此刻还在）。以前直接读 _llamaRemoteTag，
-    // 而 ApplyLlamaDir 排在前面的 BeginInvoke 回调里已经 ClearLlamaOffer() 把它清了 →
-    // 弹出来是「llama.cpp 已更新到 」（空号，与 Strata 侧同一形状的错）。
-    void AskAboutZip(string zip, double mb, string dst, string tag)
-    {
-        BeginInvoke(new Action(() =>
-        {
-            var r = Dialogs.Confirm(this, "llama.cpp 已更新到 " + tag,
-                "新目录：" + dst + "（设置里的目录已切过去）",
-                $"刚下载的压缩包 {mb:F1} MB 要删掉吗？旧目录原样保留，随时能改回去。",
-                yes: "删除", no: "保留");
-            if (r == DialogResult.Yes)
-            {
-                try { File.Delete(zip); LogL("已删除压缩包：" + zip); }
-                catch (Exception ex) { LogL("压缩包没删掉（留着也无妨）: " + ex.Message); }
-            }
-            else LogL("压缩包保留在：" + zip);
-            FinishLlamaUpgrade(true, dst);
         }));
     }
 

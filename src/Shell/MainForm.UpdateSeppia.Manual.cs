@@ -2,7 +2,7 @@ namespace MultiLauncher;
 
 // Seppia 手动安装入口（2026-12-23）：更新窗第四块常驻「从本地包安装…」，不依赖失败次数；
 // 同一版本内置下载/校验连败 N 次后，这一块额外贴出 GitHub 永久直链与校验值。
-// 本地包按同一条体积/sha256 核对 + 备份/覆盖/回滚链装进去，绝不删用户挑的文件。
+// 本地包按同一条体积/sha256 核对 + 备份/覆盖/回滚链装进去；装成功后问一句是否删除安装包，只有点「删除」才动它。
 public partial class MainForm
 {
     /// <summary>同一版本内置下载/校验连续失败这么多次后额外贴出直链与校验值。</summary>
@@ -45,7 +45,7 @@ public partial class MainForm
     }
 
     /// <summary>内置下载连败多次后的兜底：用户自己下好 zip，壳按同样的体积与 sha256 核对后走同一条备份/覆盖/回滚链。
-    /// 校验不过只提示，绝不删用户挑的文件。</summary>
+    /// 校验不过或升级失败绝不删用户挑的文件；装成功后问一句是否删除安装包，只有点「删除」才动它。</summary>
     internal void SeppiaInstallFromLocalFile()
     {
         if (_seppiaUpdating) return;
@@ -85,8 +85,9 @@ public partial class MainForm
         LogP($"$ 从本地包安装 Seppia → {newTag}（{src}；体积与 sha256 已核对；旧的一套先备份）");
         _ = Task.Run(() =>
         {
-            try { ApplySeppiaZip(src, newTag); }
-            finally { FinishSeppia(); }
+            // 收尾统一由 ApplySeppiaZip 负责（成功交给删包框的 onDone，失败/异常走它自己的 finally）
+            try { ApplySeppiaZip(src, newTag, () => OfferDeleteUpdatePackages("Seppia 已升级到 " + newTag, LogP, new[] { src }, FinishSeppia)); }
+            catch { FinishSeppia(); }
         });
     }
 }

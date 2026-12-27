@@ -115,14 +115,16 @@ internal static partial class Dialogs
     }
 
     // 确认框：返回 Yes / No（Esc 与「否」同义）。danger=true → 红叹号 + 主按钮红字（结束外部进程这类）。
+    /// <param name="enterNo">回车改走「否」（破坏性确认用，防习惯性回车误删文件；默认 false 保持既有调用形状）。</param>
     public static DialogResult Confirm(Form owner, string title, string message,
-                                       string? detail = null, string yes = "是", string no = "否", bool danger = false)
+                                       string? detail = null, string yes = "是", string no = "否",
+                                       bool danger = false, bool enterNo = false)
     {
         var s = new Shell(owner, title, 380);
         int bottom = AddBodyText(s, message, detail, danger ? "!" : "?", danger ? UiTheme.Danger : UiTheme.Brand);
         s.AddBtn(no).Click += (_, _) => s.CloseWith(DialogResult.No);
         s.AddBtn(yes, primary: !danger, danger: danger).Click += (_, _) => s.CloseWith(DialogResult.Yes);
-        s.OnEnter(() => s.CloseWith(DialogResult.Yes));
+        s.OnEnter(() => s.CloseWith(enterNo ? DialogResult.No : DialogResult.Yes));
         s.OnEsc(() => s.CloseWith(DialogResult.No));
         s.ClientSize = new Size(s.ClientSize.Width, bottom + Shell.S(18) + s.Foot.Height);
         var r = s.ShowDialog(owner);
