@@ -123,8 +123,9 @@ internal static partial class SelfTest
                 // DEC-273（2026-12-27）：七条大包下载链全链跨次断点续传 → 升末位（0.1.18.3 → 0.1.18.4）。
                 // DEC-274/275（2026-12-27）：全链统一成功后问删安装包收口 + 审计修订 → 升末位（0.1.18.4 → 0.1.18.5）。
                 // DEC-276（2026-12-28）：Seppia 卡2 补「打开网页」入口（自带离线聊天网页端）→ 升末位（0.1.18.5 → 0.1.18.6）。
-                Check("版本号 = v0.1.18.6（csproj 0.1.18.6；DEC-276 那批，Seppia 网页入口）",
-                    MainForm.VersionTag() == "v0.1.18.6", MainForm.VersionTag());
+                // DEC-277/278（2026-12-28）：四模块统一按需唤醒形态 + 模型下拉再点恢复已保存配置 → 升末位（0.1.18.6 → 0.1.18.7）。
+                Check("版本号 = v0.1.18.7（csproj 0.1.18.7；DEC-277/278 那批，统一路由形态 + 下拉重选恢复）",
+                    MainForm.VersionTag() == "v0.1.18.7", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——
@@ -146,7 +147,7 @@ internal static partial class SelfTest
 
                 // 顺序断言：只要求这些词按序出现（容忍中间多出无关文字，但顺序错了就会挂）
 
-                // B 段（DEC-025）：左栏 = 纯上下文（启停 + 状态键值行 + 模式条 + API），底部「模块状态」
+                // B 段（DEC-025）：左栏 = 纯上下文（启停 + 状态键值行 + API），底部「模块状态」
                 Check("左栏动作按钮只剩「启动」（打开网页 / 更新已随 B 段挪走）",
                     Row("left-nav") == "left-nav: 启动", Row("left-nav"));
                 // 2026-10-15：strata 的「源码」「引擎」两行合并成一行「版本」→ 三页行集全等（都这五行）
@@ -358,6 +359,27 @@ internal static partial class SelfTest
                             $"唤醒={Value(ArgList(wakeCfg), "--max-context")} 手动={Value(ArgList(manCfg), "--max-context")}");
                     else Check("DEC-122① 两份都该物化得出来（用例本身跑通了）", false,
                             $"ok={okWake}/{okMan} err=[{wakeErr}] [{manErr}]");
+                    // ============ DEC-278：下拉再点一次当前选中的模型 = 按已保存配置重载（单模型引擎也适用） ============
+                    {
+                        var pickProbe = new DarkSelect();
+                        pickProbe.SetItems(new[] { new DarkItem { Text = "A" }, new DarkItem { Text = "B" } });
+                        pickProbe.SelectedIndex = 0;
+                        int changedN = 0, reselectedN = 0;
+                        pickProbe.SelectedIndexChanged += (_, _) => changedN++;
+                        pickProbe.Reselected += (_, _) => reselectedN++;
+                        pickProbe.PickForTest(0);
+                        bool sameOk = changedN == 0 && reselectedN == 1 && pickProbe.SelectedIndex == 0;
+                        pickProbe.PickForTest(1);
+                        bool diffOk = changedN == 1 && reselectedN == 1 && pickProbe.SelectedIndex == 1;
+                        pickProbe.Dispose();
+                        Check("DEC-278 DarkSelect：点中当前已选项只发 Reselected，换到别项才发 SelectedIndexChanged",
+                            sameOk && diffOk, $"changed={changedN} reselected={reselectedN}");
+                    }
+                    uiForm.PickModelFromDropForTest(wakeTag);
+                    Check("DEC-278 再点一次当前选中的模型 → 恢复已保存配置（未保存草稿被丢弃、保存按钮回灰）",
+                        uiForm.ContextBoxForTest == fileCtx && !uiForm.SaveButtonEnabledForTest,
+                        $"期望={fileCtx} 实={uiForm.ContextBoxForTest} 保存键亮={uiForm.SaveButtonEnabledForTest}");
+                    uiForm.SetContextForTest(draft);   // 还原现场：后面的 DEC-137 D-3 还要用「界面有草稿」这一状态
                     // 模板缺失 = 唤醒不猜：交给 BuildEffectiveConfig 那句"找不到模型配置"拒启
                     var ghost = uiForm.StartSettingsFor("selftest-没有这一件", false, wakeFromRecord: true);
                     Check("DEC-122① 模型没记录、模板也不在 → 唤醒不许猜一套默认值把进程起起来（照旧被'找不到模型配置'拦下）",

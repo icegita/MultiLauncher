@@ -407,9 +407,6 @@ public partial class MainForm
         if (port > 0) await WaitPortReleasedAsync(port);
     }
 
-    void SeppiaToggleRouteMode()
-        => LogP("Seppia 只有「按需唤醒」这一档：壳守公开端口、没请求就停服还显存、下次请求自动起（与 Ninfer 同一条口径）");
-
     /// <summary>Seppia 自带离线聊天网页端 = serve 的根路径 /（与 API 同一个端口）。
     /// 引擎跑在内部口时开内部口；没跑时网关的 / 不唤醒模型，日志先给一句提示。</summary>
     string SeppiaWebUrl()

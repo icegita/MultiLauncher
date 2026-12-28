@@ -78,7 +78,7 @@ internal static partial class SelfTest
                         return $"{c} = {need}{(need > room ? "（超）" : "")}";
                     })));
                     Check("DEC-100② 外部服务那句两页一字不差、且括号已换成点号（他提的写法）",
-                        MainForm.StrataLight(false, false, false, true, false, false, 8068).desc
+                        MainForm.StrataLight(false, false, false, true, false, 8068).desc
                             == MainForm.NinferLight(false, false, false, true, false, 8068).Desc
                         && MainForm.NinferLight(false, false, false, true, false, 8068).Desc
                             == "运行中 · 外部服务 · 端口 8068"

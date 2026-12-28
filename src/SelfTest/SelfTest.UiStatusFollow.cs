@@ -185,12 +185,10 @@ internal static partial class SelfTest
                 string dec141Loaded = uiForm.ModelActionTextForTest;
                 uiForm.SetLlamaLoadedForTest();
                 string dec141Idle = uiForm.ModelActionTextForTest;
-                bool dec141Route = uiForm.RouteModeForTest;
                 uiForm.SwitchModuleForTest(backTo);
-                Check("DEC-141 跑着别的那件（下拉没指过去）也给「卸载」；一件都没加载才回「加载」（单体模式恒「重载」）",
-                    dec141Loaded == (dec141Route ? "卸载" : "重载")
-                    && dec141Idle == (dec141Route ? "加载" : "重载"),
-                    $"加载着别的那件={dec141Loaded} 空集合={dec141Idle} 路由模式={dec141Route}");
+                Check("DEC-141 跑着别的那件（下拉没指过去）也给「卸载」；一件都没加载才回「加载」（统一路由形态无「重载」）",
+                    dec141Loaded == "卸载" && dec141Idle == "加载",
+                    $"加载着别的那件={dec141Loaded} 空集合={dec141Idle}");
 
                 // ② 状态栏：显示项那张表 + 「平均」按参数区分
                 //（他："平均不是每个参数都有,如勾选 decode 时,才出现 decode 这个的平均值复选"）

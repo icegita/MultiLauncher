@@ -9,44 +9,6 @@ public partial class MainForm
 {
     string SelectedTag() => SelectedModel()?.Tag ?? "";
 
-    // 启动模式（B 段：按模块各自记忆；切换入口是左栏那根模式条 _btnMode）。
-    // Strata 落盘仍是 Settings.WakeOnRequest（ini 格式不变）；llama.cpp 落新字段 Settings.LlamaRouteMode。
-    // 第 0 轮 DEC-094：这两格"读哪个字段 / 写哪个字段"都在模块表里（RouteMode / WriteRouteMode），这里只留别名给老调用点。
-    bool StrataRouteMode => _routeModeStrata;
-    bool LlamaRouteMode => _routeModeLlama;
-
-    // 模式条的文字（按钮本身就是状态显示；显示激活模块自己的模式）。
-    // DEC-090：它现在是 StackedToggle（当前枚 + 下方露边），所以这里给的是"两枚面 + 选中哪一枚"，
-    // 而不是往按钮上写一句话。**动画只在用户点出来的那一次播**（程序化推值 = 启动/切页/设置页保存不该闪）。
-    bool _animateModeBar;
-    void RefreshModeLabel()
-    {
-        bool show = ActiveView.ModeBarShown;      // Ninfer 只留按需唤醒一档 → 整条模式条不出现（DEC-083 第 4 条）
-        _btnMode.Visible = show;
-        bool animate = _animateModeBar;
-        _animateModeBar = false;
-        if (!show) return;
-        _btnMode.Faces = new[] { "路由模式", "单体模型" };
-        _btnMode.Select(ActiveView.RouteMode() ? 0 : 1, animate);
-    }
-
-    // 点模式条：切当前激活模块的模式；Strata 侧立刻按新模式起/停网关（llama 侧只是记忆，影响之后的启动语义）
-    void ToggleStartMode()
-    {
-        _animateModeBar = true;      // 这一次是用户点出来的 → 轮换动画要播（DEC-088）
-        // 第 0 轮 DEC-094：翻哪一格、记哪一行日志、要不要立刻动网关，全在本模块那一行里
-        ActiveView.ToggleRouteMode();
-        // BUG-034（2026-10-04）：模式条翻的是「主窗参数」里的 WakeOnRequest / LlamaRouteMode —— 切完 ini 必须跟着变。
-        // DEC-092 改法：**只把这两格当场提交**（原来这里是 CollectSettings→SaveConfig，等于顺手把界面上其他
-        // 没点「保存」的改动一起落盘了）。这两格 Freeze=false，所以走"非提交式落盘"也不会被冻结表按回去。
-        foreach (var v in _views) v.WriteRouteMode(_config.Current, v.RouteMode());
-        SaveConfig(commitParams: false);
-        MarkParamsSaved();      // 模式条自己就是落点：翻完即"已存"，按钮回灰（这两格已不进明细）
-        // 起/停网关内部有好几条分支（服务在跑=>重启 / 没跑=>置停止态 / 失败=>弹窗），
-        // 这里统一收口刷一遍：按钮/灯/状态卡/模型行文案在切模式后立即对齐（用户反馈"切模式后按钮未及时更新"）
-        RefreshStatusUi();
-    }
-
     string VisionValue() => _cboVision.Selected?.Tag as string ?? "gpu";
 
     void SetVision(string v) => _cboVision.SelectByTag(v);
@@ -128,8 +90,6 @@ public partial class MainForm
         var s = _config.Current.Clone();
         s.Port = _txtPort.Text.Trim();
         s.Host = HostValue();          // DEC-138（A-5）：地址取值只有一个家（与网关绑址同一条算式）
-        // 每模块的启动模式各写各的字段（第 0 轮 DEC-094：模块表给的）
-        foreach (var v in _views) v.WriteRouteMode(s, v.RouteMode());
         // —— Strata 侧（独立控件）——
         s.Gpu = _txtGpu.Text.Trim();
         s.LayerSplit = _txtLayerSplit.Text.Trim();
@@ -213,12 +173,9 @@ public partial class MainForm
     {
         _applying = true;
         // DEC-238：推视图 = 一次全新呈现，Loop 那格回到"没拨过"（之后没再拨就不覆盖 Qwen4Loop 的三态值）。
-        // 只在这里和「保存」成功那一趟复位 —— MarkParamsSaved 还会被模式条那条路调用，那里复位会把没保存的拨动悄悄吞掉。
+        // 只在这里和「保存」成功那一趟复位 —— 别处调 MarkParamsSaved 时复位会把没保存的拨动悄悄吞掉。
         _qwen4LoopTouched = false;
         _qwen4MtpSpecTouched = false;     // DEC-242：同上，推视图 = 这一格回到"没改过"（兜底值不钉进 ini）
-        _routeModeStrata = s.WakeOnRequest;
-        _routeModeLlama = s.LlamaRouteMode;
-        RefreshModeLabel();
         _txtPort.Text = s.Port;          // 先设公开端口：TextChanged 会顺带把内部端口自动填成 +1
         _txtHost.Text = s.Host;
         // —— Strata 侧（独立控件）——

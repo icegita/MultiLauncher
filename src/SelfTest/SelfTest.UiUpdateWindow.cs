@@ -277,7 +277,7 @@ internal static partial class SelfTest
 
                 // ⑥（DEC-055）：状态灯口径统一——三个模块的"服务在跑/在听、模型没加载"必须是同一句话
                 // DEC-107：他点名把「模型」二字加回来（左栏加宽到 196 之后放得下）
-                var (u1, u2) = (MainForm.StrataLight(false, false, false, false, true, true, 8076),
+                var (u1, u2) = (MainForm.StrataLight(false, false, false, false, true, 8076),
                                 MainForm.LlamaLight(false, "", true, false, 8078));
                 Check("⑥ 状态灯统一口径：待机 · 模型未加载 · 端口 xxxx（Strata 与 llama 一字不差；DEC-107 起带「模型」）",
                     u1.desc.EndsWith("· 端口 8076") && u2.desc.EndsWith("· 端口 8078")

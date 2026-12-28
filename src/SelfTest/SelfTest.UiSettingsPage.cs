@@ -54,8 +54,9 @@ internal static partial class SelfTest
                 W($"标题栏底色读回: 主窗={CapOf(uiForm.Handle)} 设置窗={CapOf(sf.Handle)}（不开窗时 DWM 读不回，别当断言用）");
 
                 // --- 第五轮：启动模式并入左栏模式条后，卡片1 少一项、最小宽度重新量 ---
-                Check("左栏模式条已变成显示当前模式的切换按钮",
-                    Row("left-col").Contains("路由模式") || Row("left-col").Contains("单体模型"), Row("left-col"));
+                // 统一路由形态（DEC-277）：四模块都只有「按需唤醒」这一档，左栏不再有模式条
+                Check("统一路由形态：左栏不再有模式条（路由模式 / 单体模型那枚已撤）",
+                    !Row("left-col").Contains("路由模式") && !Row("left-col").Contains("单体模型"), Row("left-col"));
                 // DEC-107：三页各量一遍取最大（Ninfer 页卡1 多一枚方块 = 真正最宽的那页，只量当页会漏）
                 // DEC-138（E-2）：先把 Ninfer 临时停掉再量 —— 那一族老写法（`if (!Enabled...) continue;`）在这种情况下
                 // 只会量到两页，而"三页全量"这条判据就当场红。判据不再跟着用户那份 ini 走。
@@ -87,8 +88,8 @@ internal static partial class SelfTest
                     Check("切到 llama 页：下拉只列本模块模型",
                         uiForm.ModelDropTextsForTest.All(t => llamaDisplays.Contains(t) || t.StartsWith("（")),
                         string.Join(";", uiForm.ModelDropTextsForTest.Take(3)));
-                    var llamaExpect = uiForm.RouteModeForTest ? "加载" : "重载";
-                    Check($"llama 页：模型行按钮「{llamaExpect}」（随该模块模式）", uiForm.ModelActionTextForTest == llamaExpect, uiForm.ModelActionTextForTest);
+                    Check("llama 页：模型行按钮恒为「加载/卸载」（统一路由形态，不再有「重载」）",
+                        uiForm.ModelActionTextForTest == "加载", uiForm.ModelActionTextForTest);
                     // 2026-10-04 DEC-076 候选：卡1 两只格子各换 llama 那只（端口：公开→llama-server；思考深度：下拉→文本框）
                     var rowsLlama = uiForm.DumpLayoutRows();
                     string RowL(string title) => rowsLlama.FirstOrDefault(x => x.StartsWith(title + ":", StringComparison.Ordinal)) ?? "";
@@ -118,8 +119,8 @@ internal static partial class SelfTest
                     Check("llama 页：上下文格可编辑，值 = 该段（或继承）的 ctx-size",
                         uiForm.LlamaCtxEditableForTest && uiForm.ContextBoxForTest.Length > 0,
                         $"readonly={uiForm.LlamaCtxEditableForTest} ctx={uiForm.ContextBoxForTest}");
-                    Check("llama 页：模式条显示 llama 自己的模式",
-                        uiForm.ModeLabelForTest == (uiForm.RouteModeForTest ? "路由模式" : "单体模型"), uiForm.ModeLabelForTest);
+                    Check("llama 页：左栏同样没有模式条（四模块统一按需唤醒形态）",
+                        !RowL("left-col").Contains("路由模式") && !RowL("left-col").Contains("单体模型"), RowL("left-col"));
                     uiForm.SwitchModuleForTest("strata");
                     Check("切回 Strata 页：两只格子都换回 Strata 那只（都是下拉）",
                         uiForm.PortSlotForTest == "public" && uiForm.ReasoningSlotForTest == "strata",

@@ -85,12 +85,6 @@ public partial class MainForm
         /// 「API 地址」那一行用的端口文字（地址格两页同值，归 MainForm）
         public required Func<string> ApiPortText { get; init; }
 
-        // —— 模式条（路由/单体，各模块各记各的）——
-        public required Func<bool> RouteMode { get; init; }
-        /// 把本模块的模式写进 Settings 的那一格（Strata = WakeOnRequest、llama = LlamaRouteMode）
-        public required Action<Settings, bool> WriteRouteMode { get; init; }
-        public required Action ToggleRouteMode { get; init; }
-
         // —— 动作（只转发，不在视图里实现流程）——
         public required Action ToggleService { get; init; }
         /// 卡3 那枚「加载 / 卸载」（DEC-100①b：原来 `Program.ModelAction` 是两模块时代的形状
@@ -181,8 +175,6 @@ public partial class MainForm
         public required Action MarkGatewayFailed { get; init; }
 
         // —— 这一页的**形状**（DEC-096：第三个模块之后，连"卡长什么样"都不完全一样，也摊进这张表）——
-        /// 左栏模式条出不出面：Ninfer 只留按需唤醒那一档（DEC-083 第 4 条"服务常驻被否"）= false
-        public required bool ModeBarShown { get; init; }
         /// 「打开网页」那一格在本页出不出面：只有 Ninfer 这一族不放（引擎没有网页界面，/docs 与 /stats 实测 404）；
         /// Seppia 自带离线聊天网页端（serve 根路径 /），DEC-276 起也显示「打开网页」。
         /// DEC-107：不出面也**把那一格留空占位**（「高级」仍在下面那一格，位置与另两页对齐）——
@@ -296,7 +288,7 @@ public partial class MainForm
         // 常态下灯里报的是 8081 那类内部口，看着与另两页两套口径。检测那一头照旧打**实际服务端口**
         //（MainForm.StatusBar.cs 的 /metrics，不打公开端口），只是显示这一格换成监听口。
         Light = () => StrataLight(_strataFailed, _process is { HasExited: false }, _readyUrl.Length > 0,
-                                  _externalRunning, StrataGateway is not null, _routeModeStrata, PublicPortValue()),
+                                  _externalRunning, StrataGateway is not null, PublicPortValue()),
         StartStopText = () => StartStopTextForStrata(_process is { HasExited: false }, _externalRunning, StrataGateway is not null),
         ModelActionText = StrataModelActionText,
         // 2026-10-15（他拍）：原来这里单列「源码」「引擎」两行 → 与另两页统一成一行「版本」（值 = 引擎版本）。
@@ -312,11 +304,7 @@ public partial class MainForm
             ? PublicPortValue().ToString() : _txtPort.Text.Trim(),
         ApiPortText = () => _txtPort.Text.Trim(),
 
-        RouteMode = () => _routeModeStrata,
-        WriteRouteMode = (s, v) => s.WakeOnRequest = v,
-        ToggleRouteMode = StrataToggleRouteMode,
-
-        // 壳网关（路由模式就是它实现出来的）：Strata 是今天唯一挂 hooks 的模块
+        // 壳网关（统一路由形态）：Strata 是唯一挂 hooks 的模块
         Gateway = new GatewayHooks(
             Key: "strata",
             DisplayName: "Strata",
@@ -337,8 +325,8 @@ public partial class MainForm
             UnloadAbandonedStarted: tag => { if (_process is { HasExited: false } && _runningTag == tag) StopServer(); },
             WaitReady: WaitReadyAsync,
             Log: LogS,
-            OnStarted: StrataGatewayStarted,
-            OnStopped: StrataGatewayStopped,
+            OnStarted: () => { },                          // Strata 统一路由形态：网关先立、引擎随后跑内部口
+            OnStopped: () => SetStoppedState(),            // 关网关（成对停服时引擎先停）→ 回停止态
             // DEC-122①：这一族的唤醒取参 = 「配置模板 ⊕ [Model:<tag>] 记录」，所以要说清按谁的存档起
             WakeFromHomeNote: static tag => "按 " + tag + " 的存档启动",
             // 2026-10-15（他实跑报"不到 10 分钟就被按超时卸载"）：加载中这一档 = 进程在跑但还没 ready。
@@ -383,7 +371,7 @@ public partial class MainForm
         PendingEdits = () => StrataPendingEditCount(CollectSettings()),
 
         // 这一页的形状（DEC-096 起的四个新成员）：另两页全部保持 DEC-078/079 定稿的样子，一个字没变
-        ModeBarShown = true, WebButtonShown = true, BackendBox = null,
+        WebButtonShown = true, BackendBox = null,
         // 宽度的算式与 CardStart() 原来写死的那三行一字不差（吃余量的是监听地址、端口 +10%、思考深度拿地址那档）
         Card1Widths = static m => ((int)Math.Round(m.BoxW("00000") * 1.1), m.BoxW("255.255.255.255") - m.S(ModuleView.ReasonCutLogical), m.BoxW("255.255.255.255")),
     };
@@ -427,9 +415,6 @@ public partial class MainForm
         PortRowText = () => (LlamaRunning ? _llamaActivePort : LlamaPortValue()).ToString(),
         ApiPortText = () => LlamaPortValue().ToString(),
 
-        RouteMode = () => _routeModeLlama,
-        WriteRouteMode = (s, v) => s.LlamaRouteMode = v,
-        ToggleRouteMode = LlamaToggleRouteMode,
         // 本模块**不挂 Gateway hooks**（= Gateway 成员留空）：llama.cpp 的"路由"是引擎自己的
         // --models-preset / models-max 实现的，壳不替它站一个公开端口的网关
         //（第 0 轮把这条写成"表里没有 = 不立网关"，别再靠 if (key=="strata") 判断）。
@@ -471,7 +456,7 @@ public partial class MainForm
         PendingEdits = () => { var s = CollectSettings(); return s.LlamaModel.Length == 0 ? 0
             : LlamaSectionEdits(s, _llamaEffective).Count; },
 
-        ModeBarShown = true, WebButtonShown = true, BackendBox = null,
+        WebButtonShown = true, BackendBox = null,
         Card1Widths = static m => ((int)Math.Round(m.BoxW("00000") * 1.1), m.BoxW("255.255.255.255") - m.S(ModuleView.ReasonCutLogical), m.BoxW("255.255.255.255")),
     };
 
@@ -519,11 +504,6 @@ public partial class MainForm
         PidText = () => NinferRunning ? _ninferProcess!.Id.ToString() : "-",
         PortRowText = () => NinferRunning || NinferGatewayUp ? NinferPublicPortValue().ToString() : _txtPortNinfer.Text.Trim(),
         ApiPortText = () => NinferPublicPortValue().ToString(),
-
-        // 模式：本族只留按需唤醒一档 → 模式条整条不出现，RouteMode 恒真（网关照常按这一档立）
-        RouteMode = () => true,
-        WriteRouteMode = static (s, v) => { /* Ninfer 没有模式可记：常驻那一档被用户否了（DEC-083 第 4 条） */ },
-        ToggleRouteMode = NinferToggleRouteMode,
 
         // 壳网关：这一族要按需唤醒，所以自己填一份 hooks（DEC-094 第 4 条：不挂 hooks = 不立网关）
         Gateway = new GatewayHooks(
@@ -599,7 +579,7 @@ public partial class MainForm
         // 方块吃掉的那截从监听地址（吃余量项）身上出，地址的**下限**相应压到 S(96)：
         // 窗口收到最小时地址格只保证 "192.168.1.9" 这类 11 字符 IP 放得下；窗口正常大小时它拿余量（≈136+ 逻辑）。
         // 自检钉两条：端口/思考深度宽与 Strata 页相等（跨页等宽），地址格在最小窗下不裁卡片。
-        ModeBarShown = false, WebButtonShown = false,
+        WebButtonShown = false,
         // 端口 59 / 思考深度 89 / 地址下限 96 那一档（DEC-088/089 拍、DEC-096 收进这一行；地址下限是 DEC-089
         // 给方块让路时压下来的）。DEC-182 甲：思考深度这一档同样吃 `ReasonCutLogical`，三页一起扣才守得住同宽。
         Card1Widths = static m => ((int)Math.Round(m.BoxW("00000") * 1.1), m.BoxW("255.255.255.255") - m.S(ModuleView.ReasonCutLogical), m.S(96)),
@@ -645,10 +625,6 @@ public partial class MainForm
         PidText = () => SeppiaRunning ? _seppiaProcess!.Id.ToString() : "-",
         PortRowText = () => SeppiaRunning || SeppiaGatewayUp ? SeppiaPublicPortValue().ToString() : _txtPortSeppia.Text.Trim(),
         ApiPortText = () => SeppiaPublicPortValue().ToString(),
-
-        RouteMode = () => true,
-        WriteRouteMode = static (s, v) => { /* Seppia 只留按需唤醒这一档，没有模式可记 */ },
-        ToggleRouteMode = SeppiaToggleRouteMode,
 
         Gateway = new GatewayHooks(
             Key: "seppia",
@@ -709,7 +685,7 @@ public partial class MainForm
         SaveSectionEdits = () => { var st = SaveSeppiaSectionEdits(out var d); return (st, d); },
         PendingEdits = () => SeppiaPendingChanges(CollectSettings()).Count,
 
-        ModeBarShown = false, WebButtonShown = true, BackendBox = null,   // DEC-276：Seppia 自带聊天网页端，卡2 出「打开网页」
+        WebButtonShown = true, BackendBox = null,   // DEC-276：Seppia 自带聊天网页端，卡2 出「打开网页」
         Card1Widths = static m => ((int)Math.Round(m.BoxW("00000") * 1.1), m.BoxW("255.255.255.255") - m.S(ModuleView.ReasonCutLogical), m.BoxW("255.255.255.255")),
     };
 
@@ -799,24 +775,6 @@ public partial class MainForm
     // 卡2 那几格的提示：由各模块那一行给（llama 侧走继承标注那套，文案家只在 RefreshLlamaInheritanceTips）
     void RefreshCommonTips() => ActiveView.RefreshTips();
 
-    // —— 模式条（路由模式 / 单体模型）——
-    void StrataToggleRouteMode()
-    {
-        _routeModeStrata = !_routeModeStrata;
-        RefreshModeLabel();
-        LogS($"Strata 启动模式切换为「{(_routeModeStrata ? "路由模式" : "单体模型")}」");
-        ApplyGatewaySetting(_routeModeStrata);
-        // 起/停网关内部有好几条分支（服务在跑=>重启 / 没跑=>置停止态 / 失败=>弹窗），
-        // ToggleStartMode 尾部统一 RefreshStatusUi 收口（原口径不变）
-    }
-
-    void LlamaToggleRouteMode()
-    {
-        _routeModeLlama = !_routeModeLlama;
-        RefreshModeLabel();
-        LogL($"llama.cpp 启动模式切换为「{(_routeModeLlama ? "路由模式" : "单体模型")}」");
-    }
-
     // —— 壳网关的 Strata 那一头（第 0 轮 DEC-094：网关只认 hooks，不再自己摸 _process / _models / _runningTag）——
     // 拉起：仍不等 ready（等由调用方在单飞门外做，并发请求共享同一个等待，DEC-061）
     // DEC-122①：这一条是**远端请求**要起某一件，取参 = 「配置模板 ⊕ 该模型自己的 [Model:<tag>] 记录」，
@@ -849,27 +807,6 @@ public partial class MainForm
         try { await Task.Run(() => old.WaitForExit(20000)); } catch { /* 已经退了 */ }
     }
 
-    // 立好网关之后：服务原本占着公开端口 => 按网关模式重启到内部端口，否则端口会撞
-    void StrataGatewayStarted()
-    {
-        if (_process is { HasExited: false })
-        {
-            LogS("服务原本占着公开端口：按网关模式重启到内部端口 " + InternalPortValue());
-            RestartServer();
-        }
-        else SetStoppedState();
-    }
-
-    // 收了网关之后：公开端口交还引擎（同样要重启，否则服务还跑在内部端口上、外面连不到）
-    void StrataGatewayStopped()
-    {
-        if (_process is { HasExited: false })
-        {
-            LogS("服务原本跑在内部端口：按非网关模式重启到公开端口 " + PublicPortValue());
-            RestartServer();
-        }
-        else SetStoppedState();
-    }
     //（同 StartGateway：网关启停不扫模型 —— 要扫由服务那一头的 StartService / OnServerExited 负责）
 
     // —— 左栏启停：只管服务本身（DEC-011）——
@@ -913,6 +850,10 @@ public partial class MainForm
             StopExternalStrata();
             return;
         }
+        // 统一路由形态（DEC-277）：Strata 引擎恒绑内部口、公开口归壳网关 —— 网关没立就先立起来，
+        // 否则模型起来了也没有入口（与 Ninfer 的 NinferModelAction 同一条形状）。
+        if (StrataGateway is null) StartGateway();
+        if (StrataGateway is null) return;
         if (StartService(m.Tag, _config.Current.OpenBrowser, wakeFromRecord: false, out var err)) return;
         Dialogs.Message(this, "无法启动", err, danger: true);
         LogS("启动失败: " + err);
@@ -923,7 +864,7 @@ public partial class MainForm
     string StrataModelActionText()
         => ModelActionTextForStrata(_process is { HasExited: false }, _externalRunning);
 
-    string LlamaModelActionText() => ModelActionTextForLlama(_llamaOp, _llamaLoaded.Count > 0, _routeModeLlama);
+    string LlamaModelActionText() => ModelActionTextForLlama(_llamaOp, _llamaLoaded.Count > 0);
 
     // —— 「打开网页」用的 URL ——
     // 两处都取「实际在跑的那个」端口：端口设置改过但没重启时，监听还留在旧端口上——用设置值会开到空地方
@@ -1104,9 +1045,6 @@ public partial class MainForm
         if (!File.Exists(ini)) return ("", $"找不到模型配置：{ini}（Ninfer 侧的模型与参数都住在这份文件里）");
         return (ini, "");        // 同 llama：开的就是引擎读的那一份本身，不补说明（DEC-092 第 1 条的口径）
     }
-
-    void NinferToggleRouteMode()
-        => LogN("Ninfer 只有「按需唤醒」这一档：壳守公开端口、没请求就停服还显存、下次请求自动起（服务常驻那一档已被否）");
 
     // ---------------- Seppia 那一节的成对实现（第四模块，2026-12-22） ----------------
 

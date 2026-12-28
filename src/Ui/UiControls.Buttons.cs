@@ -98,7 +98,6 @@ internal sealed class FlatButton : Control
     // Bare 与非 Bare 的墨迹都只吃 `TextColor`；"可按"的信号留给手型光标 + 点下去整块变形。
     public bool Bare;
     public bool ShowGear;                     // 文字前画一个矢量齿轮（见 DrawGear）
-    public bool ShowSwap;                     // 文字后画一个矢量「⇄」（模式切换按钮用）
 
     // ---------------- 悬停擦入（2026-10-16 用户批：方案文档 §7，源动效 = Uiverse「alexroumi」那枚 ::before 宽度 0→100%）----------------
     // 只取「一层底从左擦进来」那一条，其余三处按我们自己的口径改掉：
@@ -181,9 +180,7 @@ internal sealed class FlatButton : Control
     // 齿轮直径与图标-文字间距（逻辑像素）：调用方算按钮宽度时要用
     public const int GearLogicalSize = 15;
     public const int GearGapLogical = 6;
-    public const int SwapLogicalSize = 11;
     public int GearBlockWidth => UiTheme.S(this, GearLogicalSize + GearGapLogical);
-    public int SwapBlockWidth => UiTheme.S(this, SwapLogicalSize + GearGapLogical);
 
     // UserPaint 控件改 Text 不会自动重绘：切换模式/启停时按钮文案与颜色都变了，
     // 屏幕却可能停在旧样子（"按钮未及时更新"，用户实跑反馈 2026-10-01）。
@@ -252,32 +249,13 @@ internal sealed class FlatButton : Control
 
         int padX = UiTheme.S(this, 12);
         int lead = ShowGear ? GearBlockWidth : 0;
-        int trail = ShowSwap ? SwapBlockWidth : 0;
         var tw = TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding);
-        int total = lead + tw.Width + trail;
+        int total = lead + tw.Width;
         int x = TextLeft ? padX : Math.Max(padX, (Width - total) / 2);
         if (ShowGear)
             DrawGear(g, x + UiTheme.S(this, GearLogicalSize) / 2, Height / 2, UiTheme.S(this, GearLogicalSize), ink);
         TextRenderer.DrawText(g, Text, Font, new Rectangle(x + lead, 0, Math.Max(1, tw.Width + 2), Height), ink,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        if (ShowSwap)
-            DrawSwap(g, x + lead + tw.Width + UiTheme.S(this, GearGapLogical), Height / 2, ink,
-                UiTheme.S(this, SwapLogicalSize));
-    }
-
-    // 矢量「⇄」：上下两条反向箭头，用来标"点一下切换"。字体里这个字符不一定有字形，画出来稳。
-    internal static void DrawSwap(Graphics g, int x, int cy, Color color, int w)
-    {
-        w = Math.Max(7, w);
-        int a = Math.Max(2, w / 4);              // 上下两条的偏移
-        int head = Math.Max(3, w / 3);           // 箭头斜边的水平投影
-        using var pen = new Pen(color, Math.Max(1.4f, w / 8f));
-        g.DrawLine(pen, x, cy - a, x + w, cy - a);                                  // 上：→
-        g.DrawLine(pen, x + w - head, cy - a - head / 2f, x + w, cy - a);
-        g.DrawLine(pen, x + w, cy - a, x + w - head, cy - a + head / 2f);
-        g.DrawLine(pen, x + w, cy + a, x, cy + a);                                  // 下：←
-        g.DrawLine(pen, x + head, cy + a - head / 2f, x, cy + a);
-        g.DrawLine(pen, x, cy + a, x + head, cy + a + head / 2f);
     }
 
     // 矢量齿轮：字体里的 "⚙" 在 Win11 上会被当 emoji 字形画（彩色、粗细与界面不成套），

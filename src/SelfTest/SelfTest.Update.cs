@@ -257,13 +257,12 @@ internal static partial class SelfTest
                 && MainForm.ModelOwnedKeys.Contains(nameof(Settings.ExtraArgs))
                 && MainForm.ModelOwnedKeys.Contains(nameof(Settings.ReasoningEffort))
                 && MainForm.ModelOwnedKeys.Contains(nameof(Settings.ArenaPinGib)));
-            Check("家底归属：端口/地址/模式/内部端口/空闲停服不跟模型走（仍在 [Current]）",
+            Check("家底归属：端口/地址/内部端口/空闲停服不跟模型走（仍在 [Current]）",
                 !MainForm.ModelOwnedKeys.Contains(nameof(Settings.Port))
                 && !MainForm.ModelOwnedKeys.Contains(nameof(Settings.Host))
                 && !MainForm.ModelOwnedKeys.Contains(nameof(Settings.Model))
                 && !MainForm.ModelOwnedKeys.Contains(nameof(Settings.LlamaModel))
                 && !MainForm.ModelOwnedKeys.Contains(nameof(Settings.InternalPort))
-                && !MainForm.ModelOwnedKeys.Contains(nameof(Settings.WakeOnRequest))
                 && !MainForm.ModelOwnedKeys.Contains(nameof(Settings.IdleStopMinutes)));
             {
                 var from = new Settings { ApiModel = "A-name", Context = "262144", Gpu = "0", Port = "1111", Host = "0.0.0.0" };

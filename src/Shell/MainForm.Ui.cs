@@ -151,7 +151,7 @@ public partial class MainForm
         // 与外层留白（原型 .body 的 padding: 16px）：窗体内缩 16px，左栏与主区之间再由 main 的 Padding 给 16px 间距
         Padding = new Padding(UiTheme.S(this, 16));
 
-        // ---- 左栏（B 段：纯上下文——启停 / 状态键值行 / 模式条 / API 地址，随激活模块；底部「模块状态」恒在）----
+        // ---- 左栏（纯上下文——启停 / 状态键值行 / API 地址，随激活模块；底部「模块状态」恒在）----
         // DEC-107：内宽 SideInnerLogical（178→196，他拍板 +10%）——总宽 = 内宽 + 两侧 CardPad
         var side = new RoundedPanel
         {
@@ -185,7 +185,7 @@ public partial class MainForm
         _btnStartStop.Height = UiTheme.S(this, 36);
         sideCol.Controls.Add(_btnStartStop);
         _btnStartStop.Margin = new Padding(0, UiTheme.S(this, 6), 0, UiTheme.S(this, 12));
-        Tip.Set(_btnStartStop, "只管服务本身：Strata 页 = 路由模式立/关网关、单体模式起/停服务；llama.cpp 页 = 启/停 llama-server");
+        Tip.Set(_btnStartStop, "只管服务本身：Strata / Ninfer / Seppia 页 = 立/关网关；llama.cpp 页 = 启/停 llama-server");
 
         // 「运行状态」标题行已合并（2026-10-04 用户口径）：它右侧的状态词与下方「状态」键值行本来就是同一串字
         // （RefreshLamp 一处刷新、两处显示），去掉标题行；字体与状态色搬到「状态」行的值上（见 KvRow 特例）。
@@ -193,24 +193,13 @@ public partial class MainForm
         sideCol.Controls.Add(sep);
         sep.Margin = new Padding(0, 0, 0, UiTheme.S(this, 4));
         // 三页同一套行（2026-10-15 合并）：strata 原来单列「源码」「引擎」两行 → 与另两页统一成一行「版本」。
-        // 行集全等之后切页零重排（左栏模式条不再跳一行），显隐那一问一答仍走 RefreshRunStateView。
+        // 行集全等之后切页零重排。
         foreach (var key in new[] { "状态", "PID", "地址", "端口", "版本" })
         {
             var row = KvRow(key, UiTheme.Card);
             sideCol.Controls.Add(row);
             row.Margin = new Padding(0);          // 键值行紧挨着，不要列间距
         }
-
-        // 模式条 = 可点的切换按钮（文字就是当前模式；B 段：按模块各自记忆，显示激活模块的模式）。
-        // DEC-090 落地：形状仍通栏，但用与卡1 后端方块**同一个** StackedToggle（当前枚 + 正下方露一条边 + 同一族动画）。
-        // 侧栏总高净增 0：露边那几像素从原来的上边距 S(8) 里挤（→ S(3)），往下长的部分由露边占用。
-        _btnMode.Backdrop = UiTheme.Card;
-        _btnMode.Faces = new[] { "路由模式", "单体模型" };
-        _btnMode.Height = UiTheme.S(this, StackedToggle.BandFaceLogicalH + StackedToggle.PeekLogical);
-        _btnMode.SwapRequested += ToggleStartMode;
-        sideCol.Controls.Add(_btnMode);
-        _btnMode.Margin = new Padding(0, UiTheme.S(this, 3), 0, 0);
-        Tip.Set(_btnMode, "点一下切换激活模块的启动模式（两个模块各自记忆）。路由模式：Strata 侧点「启动」只立网关，/v1 请求到了才按 model 名加载；llama 侧只起服务、模型按需加载。单体模型：启动直接连模型一起起");
 
         var apiBlock = new Panel { Height = UiTheme.S(this, 62), BackColor = Color.Transparent };
         var apiTitle = Lbl("API 地址", _fSmall, UiTheme.TextMuted, UiTheme.Card);

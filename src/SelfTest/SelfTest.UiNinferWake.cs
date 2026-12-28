@@ -100,7 +100,7 @@ internal static partial class SelfTest
                         $"卡宽 {cw0}->{cw1}｜增量 host={hostD} port={portD} reason={reasonD}" +
                         $"｜当前宽 host={w1.host} port={w1.port} reason={w1.reason}");
                     Check("模型下拉提示已精简（用户原话：废话太多）",
-                        MainForm.ModelDropTip == "只列当前激活模块的模型；服务启停时重新扫描；每项尾部是估算占用"
+                        MainForm.ModelDropTip == "只列当前激活模块的模型；服务启停时重新扫描；每项尾部是估算占用；再点一次当前选中的模型 = 恢复它已保存的配置"
                         && !MainForm.ModelDropTip.Contains("已加载") && !MainForm.ModelDropTip.Contains("router_models"),
                         MainForm.ModelDropTip);
                 }

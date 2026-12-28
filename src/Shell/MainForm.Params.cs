@@ -166,7 +166,7 @@ public partial class MainForm
     //   · ParamSignature() = 脏判定（「保存」按钮亮不亮）
     //   · ForDisk()        = 落盘时哪些格取"上次提交的值"（冻结表：未保存的改动搭不上别的落盘路径）
     //   · ParamDiff()      = 关窗那句「写进去 / 丢弃」要列的明细（口径同 DEC-082：只报键名不算落点）
-    // Freeze=false 的四格不是"参数"：两枚模型选中项与两枚模式条开关 = 导航/即时开关，自己就是落点。
+    // Freeze=false 的三格不是"参数"：三枚模型选中项 = 导航/即时开关，自己就是落点。
     // Home=LlamaSection 的格子家底在 llama_models.ini 的模型段里（DEC-079），明细按落点分两组报。
 
     internal enum ParamHome { Launcher, LlamaSection, NinferSection, SeppiaSection }
@@ -177,7 +177,6 @@ public partial class MainForm
 
     static string Bool01(bool v) => v ? "1" : "0";
     static readonly Func<string, string> BoolWord = v => v == "1" ? "开" : "关";
-    static readonly Func<string, string> ModeWord = v => v == "1" ? "路由模式" : "单体模型";
 
     static readonly ParamField[] ParamFields =
     {
@@ -268,12 +267,10 @@ public partial class MainForm
         new(nameof(Settings.SeppiaPresence), "presence-penalty", ParamHome.SeppiaSection, s => s.SeppiaPresence, (s, v) => s.SeppiaPresence = v),
         new(nameof(Settings.SeppiaRepeatPenalty), "repeat-penalty", ParamHome.SeppiaSection, s => s.SeppiaRepeatPenalty, (s, v) => s.SeppiaRepeatPenalty = v),
         new(nameof(Settings.SeppiaMaxBatch), "并发数", ParamHome.SeppiaSection, s => s.SeppiaMaxBatch, (s, v) => s.SeppiaMaxBatch = v),
-        // —— 不是"参数改动"的四格（脏判定仍认，落盘不冻结）——
+        // —— 不是"参数改动"的格（脏判定仍认，落盘不冻结）——
         new(nameof(Settings.Model), "模型选中", ParamHome.Launcher, s => s.Model, (s, v) => s.Model = v, Freeze: false),
         new(nameof(Settings.LlamaModel), "llama 段选中", ParamHome.LlamaSection, s => s.LlamaModel, (s, v) => s.LlamaModel = v, Freeze: false),
         new(nameof(Settings.NinferModel), "Ninfer 段选中", ParamHome.NinferSection, s => s.NinferModel, (s, v) => s.NinferModel = v, Freeze: false),
-        new(nameof(Settings.WakeOnRequest), "Strata 启动模式", ParamHome.Launcher, s => Bool01(s.WakeOnRequest), (s, v) => s.WakeOnRequest = v == "1", Freeze: false, Show: ModeWord),
-        new(nameof(Settings.LlamaRouteMode), "llama 启动模式", ParamHome.Launcher, s => Bool01(s.LlamaRouteMode), (s, v) => s.LlamaRouteMode = v == "1", Freeze: false, Show: ModeWord),
     };
 
     // 磁盘上那一份参数（= 上一次真正提交过的值）。收口点只动 _config.Current（内存），落盘时参数格取这里。
@@ -382,7 +379,7 @@ public partial class MainForm
         }
     }
 
-    // 收口点：把当前界面态记为「已保存」基线（ApplySettings（启动 / 换模型 / 设置页保存）/ 保存 / 模式条）。
+    // 收口点：把当前界面态记为「已保存」基线（ApplySettings（启动 / 换模型 / 设置页保存）/ 保存）。
     // DEC-092：切页与关窗**不再**经过这里 —— 它们不落盘，也就没资格把按钮按回灰。
     void MarkParamsSaved()
     {
@@ -424,7 +421,8 @@ public partial class MainForm
                        .Select(p => p.Name)
                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    // 只搬模型家底，其余字段一律不碰（端口、模式、另一模块的值都留在原处）
+    // 只搬模型家底，其余字段一律不碰（端口、另一模块的值都留在原处）
+    // 启动模式两枚（WakeOnRequest / LlamaRouteMode）已随统一路由形态退役（DEC-277）：旧 ini 键读不认、随下次保存消失。
     internal static void ApplyModelFields(Settings from, Settings to)
     {
         foreach (var p in ModelOwnedProps) p.SetValue(to, p.GetValue(from));

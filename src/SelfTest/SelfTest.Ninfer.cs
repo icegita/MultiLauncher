@@ -164,7 +164,7 @@ internal static partial class SelfTest
 
                 // ⑦ 灯态与按钮文字：与另两页同一句话（DEC-055 那条一致性判据现在管三页）
                 var nIdle = MainForm.NinferLight(false, false, false, false, true, 8068);
-                var sIdle = MainForm.StrataLight(false, false, false, false, true, true, 8068);
+                var sIdle = MainForm.StrataLight(false, false, false, false, true, 8068);
                 var lIdle = MainForm.LlamaLight(false, "", true, false, 8068);
                 Check("Ninfer 灯：待机那一句与 Strata/llama 一字不差（DEC-055/082/107「待机 · 模型未加载 · 端口 X」）",
                     nIdle.Desc == sIdle.desc && nIdle.Desc == lIdle.desc && nIdle.State == MainForm.LightState.Orange,
@@ -371,8 +371,8 @@ internal static partial class SelfTest
                 var gpuWakeHits = CodeHits("await GpuGateAsync(" + "StrataKey, LogS, null, ct)");
                 var gpuStrataHits = CodeHits("GpuMutexRefusal(" + "StrataKey)");
                 var gpuLlamaHits = CodeHits("GpuMutexRefusal(" + "LlamaKey)");
-                Check("DEC-157 三条路都挂上这一档：Strata 唤醒排队 1 处 + Strata 手动 1 处 + llama 手动 2 处（加载 / 单体启动）",
-                    gpuWakeHits is -1 or 1 && gpuStrataHits is -1 or 1 && gpuLlamaHits is -1 or 2,
+                Check("DEC-157 三条路都挂上这一档：Strata 唤醒排队 1 处 + Strata 手动 1 处 + llama 手动 1 处（加载）",
+                    gpuWakeHits is -1 or 1 && gpuStrataHits is -1 or 1 && gpuLlamaHits is -1 or 1,
                     $"唤醒 {gpuWakeHits} / Strata 手动 {gpuStrataHits} / llama 手动 {gpuLlamaHits}"
                     + (gpuWakeHits == -1 ? "（源码不在旁边 = 这条只登记）" : ""));
 
@@ -495,9 +495,9 @@ internal static partial class SelfTest
                     && MainForm.PickNinferServiceMove(false, false, true) == MainForm.NinferServiceMove.StopGatewayOnly
                     && MainForm.PickNinferServiceMove(false, false, false) == MainForm.NinferServiceMove.GatewayOnly);
                 Check("DEC-100②/107 待机那一句三页一字不差、且带回了「模型」二字（左栏加宽到 200 之后放得下）",
-                    MainForm.StrataLight(false, false, false, false, true, false, 8068).desc
+                    MainForm.StrataLight(false, false, false, false, true, 8068).desc
                         == MainForm.LlamaLight(false, "", true, false, 8068).desc
-                    && MainForm.StrataLight(false, false, false, false, true, false, 8068).desc
+                    && MainForm.StrataLight(false, false, false, false, true, 8068).desc
                         == MainForm.NinferLight(false, false, false, false, true, 8068).Desc
                     && MainForm.NinferLight(false, false, false, false, true, 8068).Desc == "待机 · 模型未加载 · 端口 8068"
                     && MainForm.NinferLight(false, true, true, false, false, 8068).Desc == "运行中 · 模型已加载 · 端口 8068",

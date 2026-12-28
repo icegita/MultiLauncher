@@ -50,18 +50,11 @@ public partial class MainForm
         // null = 这一族不表态（照旧按锚点判）。
         Func<bool>? UpstreamBusy = null);
 
-    internal void ApplyGatewaySetting(string key, bool on)
-    {
-        if (on) StartGateway(key); else StopGateway(key);
-    }
-
     /// <summary>起某一模块的网关之前，哪些**已经在跑的别的模块网关**要让位：只有公开口真撞车的那些（DEC-100③）。
     /// 各守各的口（Strata 8077 / Ninfer 8068）就能同时在线 —— 老写法无条件互停，用户实跑就是「为什么起一个另一个就退出」。
     /// 纯函数，自检喂组合，不真绑端口。</summary>
     internal static List<string> GatewaysToDisplace(IEnumerable<(string Key, int Port)> up, string key, int publicPort) =>
         up.Where(x => x.Key != key && x.Port == publicPort).Select(x => x.Key).ToList();
-    // 老写法：按当前激活模块起/停（模式条那条路只有 Strata 会走到，语义不变）
-    void ApplyGatewaySetting(bool on) => ApplyGatewaySetting(ModelEntry.BackendStrata, on);   // DEC-137（A-4）：键只有一个家（ModelEntry.Backend*），别再留字面量
 
     void StartGateway(string key)
     {
@@ -125,7 +118,7 @@ public partial class MainForm
         UpdateApiLabel();
     }
 
-    // 兼容老调用点（模式条 / 网关按钮都在 Strata 那一侧）
+    // 兼容老调用点：不带模块键 = Strata 那一份
     void StartGateway() => StartGateway(ModelEntry.BackendStrata);                              // DEC-137（A-4）同上
     void StopGateway() => StopGateway(ModelEntry.BackendStrata);                                // DEC-137（A-4）同上
 

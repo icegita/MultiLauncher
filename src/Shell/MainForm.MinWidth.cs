@@ -182,7 +182,6 @@ public partial class MainForm
     internal string ModelActionTextForTest => ModelActionText();
     internal string SelectedTagForTest => SelectedTag();
     internal string AdvancedBackendForTest => ActiveModuleKey;
-    internal bool RouteModeForTest => ActiveView.RouteMode();
     internal List<ModelEntry> LlamaModelsForTest => _llamaModels;
     internal List<ModelEntry> ModelsForTest => _models;
     /// <summary>自检夹具：临时替模型列表（只在本用例作用域内，跑完还原，真目录只读）。
@@ -329,11 +328,6 @@ public partial class MainForm
     internal bool LlamaCtxEditableForTest => !_txtContext.Inner.ReadOnly;
     internal List<(string Key, string Desc, Color Dot)> LightRowsForTest =>
         _lightRows.Select(r => (r.Key, r.Desc.Text, r.Dot.Ink)).ToList();
-    internal string ModeLabelForTest => _btnMode.ActiveText;
-    internal bool ModeBarShownForTest => _btnMode.Visible;
-    /// <summary>DEC-090 的两条数：露图像素 + 侧栏那一列的总高（改前改后比它，才证得了"净增 0"）。</summary>
-    internal (int Peek, int FaceH, int ControlH) ModeToggleGeometryForTest
-        => (_btnMode.GeometryForTest().Peek, _btnMode.GeometryForTest().FaceHeight, _btnMode.Height);
     internal string ApiLabelForTest => _txtApi.Text;
     internal string RouterIniForTest => RouterIniPath();      // DEC-079：路径固定 = exe 同目录，不再来自 [Current]
     // B 段阶段③：日志分流（类型入参 / 读界面日志框 / 清屏按页）
@@ -410,5 +404,11 @@ public partial class MainForm
     {
         for (int i = 0; i < _cboModel.Items.Count; i++)
             if ((_cboModel.Items[i].Tag as ModelEntry)?.Tag == tag) { _cboModel.SelectedIndex = i; return; }
+    }
+    // DEC-278：模拟用户在展开的下拉里**点中**某一项（含点中的就是当前已选中那一项 —— 走 Reselected）
+    internal void PickModelFromDropForTest(string tag)
+    {
+        for (int i = 0; i < _cboModel.Items.Count; i++)
+            if ((_cboModel.Items[i].Tag as ModelEntry)?.Tag == tag) { _cboModel.PickForTest(i); return; }
     }
 }

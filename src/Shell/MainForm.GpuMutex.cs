@@ -15,7 +15,7 @@ namespace MultiLauncher;
 //
 // "在跑"的口径（他当场确认的那一条）= **有模型已加载**，不是"进程存在"：
 //   · Strata = 服务进程活着（这一族只在真加载模型时才有进程；空闲停服后进程退出、只剩网关 = 不占）；
-//   · llama  = 进程活着**且** router 报了已加载件；单体模式（没路由）连模型一起起 = 也算；
+//   · llama  = 进程活着**且** router 报了已加载件（统一路由形态后没有单体启动那一档了）；
 //   · Ninfer = 引擎进程活着（`NinferRunning`；只把网关立起来那一档不占显存，DEC-100①）。
 //
 // 分入口口径一字未改（DEC-083 第 6 条 / DEC-097②）：**人点按钮 = 当场拒绝并点名**（走 `error` / 弹窗那一条，
@@ -40,10 +40,9 @@ public partial class MainForm
             list.Add(new GpuHolder(StrataKey, "Strata 的服务（" + (_runningTag.Length > 0 ? _runningTag : "模型加载中") + "）"));
         if (_llamaProcess is { HasExited: false })
         {
-            // 路由模式下 router 空跑（一件都没加载）不占大头 = 不该拦另一族；单体模式那一下连模型一起起 = 占
+            // router 空跑（一件都没加载）不占大头 = 不该拦另一族
             var loaded = string.Join("、", _llamaLoaded.OrderBy(x => x));
             if (loaded.Length > 0) list.Add(new GpuHolder(LlamaKey, "llama.cpp 的件（" + loaded + "）"));
-            else if (!_routeModeLlama) list.Add(new GpuHolder(LlamaKey, "llama.cpp 的单体服务"));
         }
         if (NinferRunning)
             list.Add(new GpuHolder(NinferKey, "Ninfer 的引擎（" + _ninferRunningTag + "）"));

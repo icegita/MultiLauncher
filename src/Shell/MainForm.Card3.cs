@@ -26,7 +26,7 @@ public partial class MainForm
         _btnModelAction.Backdrop = UiTheme.Card;
         _btnModelAction.Font = _fUi;
         _btnModelAction.Height = RowH;
-        Tip.Set(_btnModelAction, "模型行只管模型：这一页有东西在跑就一直给「卸载」，点它卸的是实际在跑的那一件（不必先把下拉指过去，DEC-141）；「卸载」不停服务、不关网关，切件 = 先卸载再加载。llama 单体模式固定「重载」");
+        Tip.Set(_btnModelAction, "模型行只管模型：这一页有东西在跑就一直给「卸载」，点它卸的是实际在跑的那一件（不必先把下拉指过去，DEC-141）；「卸载」不停服务、不关网关，切件 = 先卸载再加载");
         _btnClearLog.Backdrop = UiTheme.Card;
         _btnClearLog.FillColor = UiTheme.Input;
         _btnClearLog.HoverColor = UiTheme.Border;
@@ -199,18 +199,11 @@ public partial class MainForm
         // 卡1 左侧那枚后端方块：点一下 = 请求轮换（服务在跑先弹确认，取消就一个字都不动 —— DEC-087 四联动）
         // 它垫哪层色**不在这里设**：DEC-182 起它住在行容器 `_card1Row` 里，底色由 `Card1Row()` 按父层现值给
         //（原来这行写死卡片色，搬层之后就把圆角外垫出一圈方角 —— 自检那条「卡1 每一格垫的色 = 父层现值」抓的就是它）。
-        // 模型下拉：切换选中 = 载入该模型自己的参数，并把选中记到激活模块名下（B 段：两个模块各记各的）
-        _cboModel.SelectedIndexChanged += (_, _) =>
-        {
-            if (_applying) return;
-            var tag = SelectedTag();
-            if (tag.Length == 0) return;
-            ActiveView.SetTag(_config.Current, tag);   // 第 0 轮 DEC-094：选中记到"本模块名下"那一格（各模块各记各的）
-            LoadKnobsFromModel(tag);
-            OnModelChanged();
-            ShowAdvancedForActiveModule();
-            RefreshStatusUi();      // 灯/PID/端口/启动按钮与模型行按钮文案都随激活模块走
-        };
+        // 模型下拉：切换选中 = 载入该模型自己的参数，并把选中记到激活模块名下（B 段：两个模块各记各的）。
+        // DEC-278：再点一次当前已选中的模型（值没变、SelectedIndexChanged 不发）同样按已保存配置重载 ——
+        // 单模型引擎（以及忘了改了什么的时候）靠这一下丢弃界面草稿、恢复保存值。
+        _cboModel.SelectedIndexChanged += (_, _) => ApplyPickedModel();
+        _cboModel.Reselected += (_, _) => ApplyPickedModel();
         _btnSave.Click += (_, _) => SaveParameterEdits();
         _btnAdv.Click += (_, _) => ToggleAdvanced();
         _btnClearLog.Click += (_, _) => ClearActiveLog();      // B 段：清屏按页（不动历史与文件）
@@ -222,5 +215,18 @@ public partial class MainForm
             int i = _segModules.ActiveIndex;
             if (i >= 0 && i < keys.Count) SwitchModule(keys[i]);
         };
+    }
+
+    // 模型下拉的一次「点中」（换到另一件，或 DEC-278 再点一次当前这一件）：按该模型自己的家底重载界面与基线。
+    void ApplyPickedModel()
+    {
+        if (_applying) return;
+        var tag = SelectedTag();
+        if (tag.Length == 0) return;
+        ActiveView.SetTag(_config.Current, tag);   // 第 0 轮 DEC-094：选中记到"本模块名下"那一格（各模块各记各的）
+        LoadKnobsFromModel(tag);
+        OnModelChanged();
+        ShowAdvancedForActiveModule();
+        RefreshStatusUi();      // 灯/PID/端口/启动按钮与模型行按钮文案都随激活模块走
     }
 }

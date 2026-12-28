@@ -606,9 +606,6 @@ internal sealed partial class UiPreviewForm : Form
                               " 富余=" + (rfit.room - rfit.need) + " 字体=" + rfit.font);
             Console.WriteLine("sidebar:  Ninfer KV 格最长档 rk4v4-e8 富余=" + main.NinferKvSlackForTest("rk4v4-e8"));
             Console.WriteLine("sidebar:  Ninfer KV 格控件诊断 " + main.NinferKvBoxDiagForTest());
-            var modeGeo = main.ModeToggleGeometryForTest;
-            Console.WriteLine("sidebar:  左栏模式条（Strata/llama 那两页）面高=" + modeGeo.FaceH +
-                              " 露边=" + modeGeo.Peek + " 控件高=" + modeGeo.ControlH + "（DEC-090：侧栏总高净增 0）");
             main.SwitchModuleForTest("strata"); Pump();
             Console.WriteLine("sidebar: " + ShotCount(args[2], "23（DEC-108 起 21 张 + DEC-177 模块状态两态各一张）") +
                               "  (DPI=" + UiTheme.Dpi + ")");        // DEC-138（E-12）：这句以前写死 19，与实际落的张数无关

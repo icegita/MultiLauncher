@@ -53,14 +53,8 @@ public partial class MainForm
             LogL($"llama-server 不能启动：{takenBy}，端口没法共用。请到设置页把两个模块的端口错开（保存时会拦下相同的值），或先停掉它");
             return;
         }
-        // DEC-157（他批的第 1 条）：**单体模式**那一下是连模型一起起 = 真要吃显存 → 人点按钮那一路当场拒绝并点名。
-        // 路由模式那一下只把 server 立起来（一件都没加载，占的是零点几 GiB），不该拦 —— 否则又回到他当年那句
-        // "为什么起一个另一个就退出"（BUG-046）。
-        if (!_routeModeLlama && GpuMutexRefusal(LlamaKey) is { } heldGpu)
-        {
-            FailLlama("没有启动", heldGpu);
-            return;
-        }
+        // 统一路由形态（DEC-277）：启动那一下只把 server 立起来（一件都没加载，占的是零点几 GiB），
+        // 显存互斥的闸挂在卡3「加载」那一路（LoadLlamaModel），不在这里拦。
         var args = BuildLlamaArgs(s, s.Host, port, preset);
         var psi = new ProcessStartInfo(exe)
         {
@@ -109,12 +103,6 @@ public partial class MainForm
             LogL($"llama-server 已拉起（内部端口 {port}，{LlamaPortSourceText(PublicPortValue(), InternalPortValue(), _config.Current.LlamaInternalPort, AnyGateway?.Port ?? 0, _serviceBindPort, port)}）：模型按需加载，第一个请求会等它加载完；"
                 + (idleMin > 0 ? $"空闲 {idleMin} 分钟自动卸模型" : "空闲不自动卸模型"));
             ProbeLlamaReady(p, port);
-            // 单体模式：启动连模型一起起（用户规格 2026-10-01）；路由模式只起服务（模型按需，或按 ini 里的 load-on-startup）
-            if (!_routeModeLlama)
-            {
-                var tag = SelectedTag();
-                if (tag.Length > 0) LoadLlamaModel(tag);    // 内部会等 server 就绪再加载
-            }
         }
         catch (Exception ex)
         {

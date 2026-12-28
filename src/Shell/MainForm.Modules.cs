@@ -148,7 +148,6 @@ public partial class MainForm
         RebuildModelList();               // 卡3：只列激活模块的模型，恢复它自己的上次选中
         PushCard2ForActiveModule(_config.Current);
         ShowAdvancedForActiveModule();
-        RefreshModeLabel();
         UpdateApiLabel();
         RefreshRunStateView();
         EnsureLightRows();
@@ -317,11 +316,11 @@ public partial class MainForm
 
     internal enum LightState { Gray, Green, Orange, Red }
 
-    internal static (LightState state, string desc) StrataLight(bool failed, bool running, bool ready, bool external, bool gatewayUp, bool route, int port)
+    internal static (LightState state, string desc) StrataLight(bool failed, bool running, bool ready, bool external, bool gatewayUp, int port)
     {
-        string mode = route ? "路由模式" : "单体模型";
         if (failed) return (LightState.Red, "异常 · 启动失败");
-        if (running) return ready ? (LightState.Green, $"运行中 · {mode} · 端口 {port}") : (LightState.Orange, $"启动中 · 端口 {port}");
+        // 统一路由形态（DEC-277）：四模块都只有按需唤醒这一档，Strata 跑起来恒是「路由模式」
+        if (running) return ready ? (LightState.Green, $"运行中 · 路由模式 · 端口 {port}") : (LightState.Orange, $"启动中 · 端口 {port}");
         if (external) return (LightState.Green, $"运行中 · 外部服务 · 端口 {port}");   // DEC-100②：括号换成点号（用户提的，省 13px 且与另几句同形）
         // ⑥（DEC-055 用户要求统一口径）：网关在听、模型没加载 = 「待机 · 模型未加载」，与 llama 侧同一句话
         // DEC-100② 曾把那两枚状态词里的「模型」二字缩掉（当时行宽只有 S(162)、长了会被截断）；
@@ -542,9 +541,9 @@ public partial class MainForm
         int room = UiTheme.S(this, SideInnerLogical - 16);
         var cases = new (string Module, string Text)[]
         {
-            ("strata", StrataLight(false, true, true, false, false, true, 18082).desc),   // 运行中 · 路由模式 · 端口 18082
-            ("strata", StrataLight(false, false, false, false, true, false, 18082).desc), // 待机 · 模型未加载 · 端口 18082
-            ("strata", StrataLight(false, false, false, true, false, false, 18082).desc), // 运行中 · 外部服务 · 端口 18082
+            ("strata", StrataLight(false, true, true, false, false, 18082).desc),   // 运行中 · 路由模式 · 端口 18082
+            ("strata", StrataLight(false, false, false, false, true, 18082).desc),  // 待机 · 模型未加载 · 端口 18082
+            ("strata", StrataLight(false, false, false, true, false, 18082).desc),  // 运行中 · 外部服务 · 端口 18082
             ("llama", LlamaLight(false, "", true, true, 18082).desc),                  // 运行中 · 模型已加载 · 端口 18082
             ("llama", LlamaLight(false, "", true, false, 18082).desc),                 // 待机 · 模型未加载 · 端口 18082
             ("llama", LlamaLight(false, "卸载中…", false, false, 18082).desc),         // 忙态那句

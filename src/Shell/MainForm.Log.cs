@@ -471,7 +471,7 @@ public partial class MainForm
         if (_kv.TryGetValue(key, out var v)) v.Text = text;
     }
 
-    // 运行状态卡的动态字段 + 左栏模式条：PID/端口跟随激活模块的进程；模式条显示激活模块自己的模式（B 段：按模块各自记忆）
+    // 运行状态卡的动态字段：PID/端口跟随激活模块的进程
     // 第 0 轮 DEC-094：这两个字段"读谁的进程"由模块表给（PidText / PortRowText），这里不再有 if/else
     void RefreshRunInfo()
     {
@@ -480,7 +480,6 @@ public partial class MainForm
         SetKv("端口", ActiveView.PortRowText());   // 显示「实际在跑的那个」：没跑时按当前配置的口（B 段口径）
         var host = _txtHost.Text.Trim();
         SetKv("地址", host.Length > 0 ? host : "-");
-        RefreshModeLabel();     // 左栏模式条的文字就是当前模式（它本身是切换按钮）
         RefreshRunStateView();
     }
 

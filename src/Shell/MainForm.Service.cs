@@ -249,19 +249,12 @@ public partial class MainForm
         // DEC-222：家底被增删过 → 只重扫 Strata 这一份列表并重摆下拉（路由模式这一支也要覆盖：
         // 他点「停止」再「启动」在路由模式下走的正是这里，见 DEC-211 那条同族注释）。
         RescanModelsIfHomeChanged(StrataKey);
-        // Strata 的路由模式：只把网关立起来，模型等第一个 /v1 请求再加载（B 段：模式按模块各自记忆）
-        if (_routeModeStrata)
-        {
-            if (StrataGateway is null) StartGateway();
-            if (StrataGateway is null) return;
-            SetStoppedState();
-            RefreshRunInfo();
-            LogS($"$ 网关已就绪（公开端口 {PublicPortValue()}，Strata 用内部端口 {InternalPortValue()}）：当前不加载模型，/v1 请求到达时自动加载");
-            return;
-        }
-        if (StartService(_config.Current.Model, _config.Current.OpenBrowser, wakeFromRecord: false, out var startErr)) return;
-        Dialogs.Message(this, "无法启动", startErr, danger: true);
-        LogS("启动失败: " + startErr);
+        // Strata 统一路由形态（DEC-277）：只把网关立起来，模型等第一个 /v1 请求再加载
+        if (StrataGateway is null) StartGateway();
+        if (StrataGateway is null) return;
+        SetStoppedState();
+        RefreshRunInfo();
+        LogS($"$ 网关已就绪（公开端口 {PublicPortValue()}，Strata 用内部端口 {InternalPortValue()}）：当前不加载模型，/v1 请求到达时自动加载");
     }
 
     // 拉起服务：tag 指定跑哪个模型（界面点「启动」和网关的唤醒都走这里）。
@@ -511,22 +504,6 @@ public partial class MainForm
         _strataStopping = true;
         try { p.Kill(true); }
         catch (Exception ex) { _strataStopping = false; LogS("停止失败: " + ex.Message); }
-    }
-
-    void RestartServer()
-    {
-        var p = _process;
-        if (p is null || p.HasExited) { StartServer(); return; }
-        LogS("$ 重启：先停止当前服务…");
-        _strataStopping = true;
-        try { p.Kill(true); }
-        catch (Exception ex) { _strataStopping = false; LogS("停止失败: " + ex.Message); }
-        Task.Run(() =>
-        {
-            try { p.WaitForExit(15000); } catch { }
-            try { BeginInvoke(new Action(() => { if (_process is null || _process.HasExited) StartServer(); })); }
-            catch { /* 窗口已销毁 */ }
-        });
     }
 
 }

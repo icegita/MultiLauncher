@@ -395,15 +395,16 @@ internal static partial class SelfTest
                 Check("模型行按钮：Strata 服务在跑 -> 卸载", MainForm.ModelActionTextForStrata(true, false) == "卸载");
                 Check("模型行按钮：Strata 外部服务在跑 -> 卸载", MainForm.ModelActionTextForStrata(false, true) == "卸载");
                 Check("模型行按钮：Strata 没跑也不是外部服务 -> 加载", MainForm.ModelActionTextForStrata(false, false) == "加载");
-                Check("模型行按钮：llama 路由未加载 -> 加载", MainForm.ModelActionTextForLlama("", false, true) == "加载");
-                Check("模型行按钮：DEC-141 llama 路由里有东西加载着 -> 卸载（不看选中的是谁）",
-                    MainForm.ModelActionTextForLlama("", true, true) == "卸载");
-                Check("模型行按钮：llama 单体模式 -> 重载（不管加载没加载）",
-                    MainForm.ModelActionTextForLlama("", true, false) == "重载"
-                    && MainForm.ModelActionTextForLlama("", false, false) == "重载");
-                Check("模型行按钮：忙态优先（加载中…）", MainForm.ModelActionTextForLlama("加载中…", true, true) == "加载中…");
+                Check("模型行按钮：llama 未加载 -> 加载", MainForm.ModelActionTextForLlama("", false) == "加载");
+                Check("模型行按钮：DEC-141 llama 有东西加载着 -> 卸载（不看选中的是谁）",
+                    MainForm.ModelActionTextForLlama("", true) == "卸载");
+                Check("模型行按钮：统一路由形态（DEC-277）不再有单体「重载」——忙 / 已载 / 空三态各自明确",
+                    MainForm.ModelActionTextForLlama("", true) == "卸载"
+                    && MainForm.ModelActionTextForLlama("", false) == "加载"
+                    && MainForm.ModelActionTextForLlama("加载中…", true) == "加载中…");
+                Check("模型行按钮：忙态优先（加载中…）", MainForm.ModelActionTextForLlama("加载中…", true) == "加载中…");
                 Check("模型行按钮不再出现启动/停止字样",
-                    !new[] { MainForm.ModelActionTextForLlama("", false, true), MainForm.ModelActionTextForLlama("", true, false),
+                    !new[] { MainForm.ModelActionTextForLlama("", false), MainForm.ModelActionTextForLlama("", true),
                              MainForm.ModelActionTextForStrata(true, false) }
                         .Any(x => x.Contains("启动") || x.Contains("停止")));
                 // DEC-141「卸载」落到哪一件 = 跑着的那件（三页共用一个判据家；llama 那一族是集合，另两页是单件）
@@ -962,19 +963,19 @@ internal static partial class SelfTest
                     !MainForm.StatusBarVisible(false) && MainForm.StatusBarVisible(true));
 
                 // 9e5. B 段：状态灯四态（纯函数穷举；文案含模式与工作端口）
-                var (lst1, lsd1) = MainForm.StrataLight(false, true, true, false, false, true, 8081);
-                Check("灯：Strata 运行就绪 -> 绿（运行中 · 模式 · 端口）",
+                var (lst1, lsd1) = MainForm.StrataLight(false, true, true, false, false, 8081);
+                Check("灯：Strata 运行就绪 -> 绿（统一路由形态恒报「运行中 · 路由模式 · 端口」）",
                     lst1 == MainForm.LightState.Green && lsd1 == "运行中 · 路由模式 · 端口 8081", lsd1);
-                var (lst2, lsd2) = MainForm.StrataLight(false, false, false, false, true, true, 8081);
+                var (lst2, lsd2) = MainForm.StrataLight(false, false, false, false, true, 8081);
                 Check("灯：Strata 网关在听、模型没加载 -> 橙（⑥ 统一口径：待机 · 模型未加载；DEC-107 加回「模型」二字）",
                     lst2 == MainForm.LightState.Orange && lsd2 == "待机 · 模型未加载 · 端口 8081", lsd2);
-                var (lst3, lsd3) = MainForm.StrataLight(false, false, false, false, false, false, 8080);
+                var (lst3, lsd3) = MainForm.StrataLight(false, false, false, false, false, 8080);
                 Check("灯：Strata 没在跑 -> 灰（按当前配置的口）", lst3 == MainForm.LightState.Gray && lsd3 == "已停止 · 端口 8080", lsd3);
-                var (lst4, lsd4) = MainForm.StrataLight(false, true, false, false, false, true, 8081);
+                var (lst4, lsd4) = MainForm.StrataLight(false, true, false, false, false, 8081);
                 Check("灯：Strata 启动中（过渡）-> 橙", lst4 == MainForm.LightState.Orange && lsd4 == "启动中 · 端口 8081", lsd4);
-                var (lst5, _) = MainForm.StrataLight(false, false, false, true, false, true, 8081);
+                var (lst5, _) = MainForm.StrataLight(false, false, false, true, false, 8081);
                 Check("灯：Strata 外部服务在跑 -> 绿", lst5 == MainForm.LightState.Green);
-                var (lst6, _) = MainForm.StrataLight(true, false, false, false, false, true, 8081);
+                var (lst6, _) = MainForm.StrataLight(true, false, false, false, false, 8081);
                 Check("灯：Strata 失败 -> 红", lst6 == MainForm.LightState.Red);
                 var (llt1, lld1) = MainForm.LlamaLight(false, "", true, false, 8082);
                 Check("灯：llama 在跑但模型没加载 -> 橙（与 Strata 同一句话）",

@@ -21,8 +21,8 @@ public partial class MainForm
     string _llamaLoadedTag = "";      // 上面两份状态是按哪一段填的（切页/重扫后选中段变了就要补载一次，见 EnsureLlamaRecordLoaded）
 
     // ---------------- 模型加载状态（llama.cpp router 的管理端点 /models） ----------------
-    // 用户规格（2026-10-01）：路由模式「启动」只起服务不加载模型；「加载」= 加载选中模型（服务没起先起）；
-    // 「卸载」= 只卸模型不停服务；单体模式「启动」连模型一起起、模型行按钮变「重载」（按当前界面参数重新加载）。
+    // 统一路由形态（DEC-277）：「启动」只起服务不加载模型；「加载」= 加载选中模型（服务没起先起）；
+    // 「卸载」= 只卸模型不停服务。
     readonly HashSet<string> _llamaLoaded = new(StringComparer.OrdinalIgnoreCase);  // status 为 loading/loaded
     readonly HashSet<string> _llamaFailed = new(StringComparer.OrdinalIgnoreCase);  // status 为 failed
     volatile string _llamaOp = "";                                                  // 忙态文案（"加载中…"等；空 = 闲）
@@ -76,7 +76,7 @@ public partial class MainForm
     //（请求进来 → 壳去拉起，拉起来它就知道），而 llama 的模型是 llama-server **自己**按需加载的，
     // 壳只能从这份 /models 轮询里"看到" —— 这条线当时没人接（检查过：全代码里 Follow 那一族的调用点只有网关一处）。
     // 判据与 DEC-125① 同一套语义：**真被加载的那一枪才跟**（集合里新增了 tag）；壳自己在忙
-    //（_llamaOp 非空 = 手动加载/卸载/重载、单体模式启动连模型起 —— 那时用户本来就停在这一页）不跟；
+    //（_llamaOp 非空 = 手动加载/卸载）不跟；
     // 壳外起的实例不跟（llamaRunning = false）。跟页本身（窗口不在眼前只记待办、开窗落地前复核灯还是绿的）
     // 全在 FollowModuleAfterWake 那一处，别在这里长第二套。
     // DEC-155：多件同帧出现时跟**最后一个**（他定的"4.如果多个,跟随最后一个"）—— 同帧多件只在
@@ -179,14 +179,13 @@ public partial class MainForm
         }
     }
 
-    // 模型行按钮（选中 llama 模型）：路由模式 = 加载/卸载；单体模式 = 重载（按当前界面参数重新加载）。
-    // DEC-141：路由模式下**只要加载着东西就卸那些**（不再要求下拉正指在已加载的那件上 —— 那样跑着 A 选 B 时
+    // 模型行按钮（选中 llama 模型）：加载 / 卸载（统一路由形态，DEC-277 删掉单体模式的「重载」）。
+    // DEC-141：**只要加载着东西就卸那些**（不再要求下拉正指在已加载的那件上 —— 那样跑着 A 选 B 时
     // 按钮写「加载」，显存占着却卸不掉）。卸的对象 = UnloadTargetsForLlama 算出来的那一份。
     void LlamaModelAction()
     {
         var m = SelectedModel();
         if (m is null || _llamaOp.Length > 0) return;
-        if (!_routeModeLlama) { ReloadLlamaModel(m.Tag); return; }
         var targets = UnloadTargetsForLlama(_llamaLoaded, m.Tag);
         if (targets.Count > 0) UnloadLlamaModels(targets);
         else LoadLlamaModel(m.Tag);
@@ -209,8 +208,8 @@ public partial class MainForm
     {
         if (_llamaOp.Length > 0) return;
         // DEC-157（他批的第 1 条）：手动「加载」= 人点按钮那一路 → **当场拒绝并点名**（分入口口径，DEC-083 第 6 条）。
-        // 注意这一族**路由模式内部**由它自己的 router 按需加载子实例，那一发没有壳的入口、拦不住（登记在诊断文档 §1）；
-        // 拦得住的是这里（壳发的 /models/load）与下面单体模式那一下连模型一起起。
+        // 注意这一族路由**内部**由它自己的 router 按需加载子实例，那一发没有壳的入口、拦不住（登记在诊断文档 §1）；
+        // 拦得住的是这里（壳发的 /models/load）。
         if (GpuMutexRefusal(LlamaKey) is { } held)
         {
             FailLlama("没有加载：" + name, held);
@@ -265,38 +264,6 @@ public partial class MainForm
                 var st = await WaitLlamaModelStateAsync(name, wantLoaded: false, 90000);
                 LogL(st == "unloaded" ? $"模型 {name} 已卸载（服务保留）" : $"模型 {name} 卸载超时（看日志）");
             }
-        }
-        finally { _llamaOp = ""; await RefreshLlamaStatesAsync(); if (!IsDisposed) RefreshStatusUi(); }
-    }
-
-    // 重载（单体模式）：按当前界面参数重生成合并 ini + router 重读 → 卸载选中模型 → 重新加载
-    async void ReloadLlamaModel(string name)
-    {
-        if (_llamaOp.Length > 0) return;
-        _llamaOp = "重载中…";
-        RefreshStatusUi();
-        try
-        {
-            if (!await EnsureLlamaReadyAsync()) { LogL($"重载 {name} 失败：llama-server 没起来（看日志）"); return; }
-            var s = CollectSettings();
-            // DEC-079：同「加载」——段是就地改的，服务内存里还是启动时读进去的那份，重载前先让 router 重读文件
-            if (ResolveLlamaPreset(s, out var perr) is null) { LogL("重载中止：" + perr); return; }
-            await ReloadLlamaPresetAsync();
-            if (_llamaLoaded.Contains(name))
-            {
-                await PostLlamaAsync("/models/unload", "{\"model\":" + JsonSerializer.Serialize(name) + "}");
-                await WaitLlamaModelStateAsync(name, wantLoaded: false, 90000);
-            }
-            LogL($"$ 重载模型 {name}（按当前界面参数）…");
-            if (await PostLlamaAsync("/models/load", "{\"model\":" + JsonSerializer.Serialize(name) + "}") is null)
-            { LogL("重载请求失败（连不上 llama-server）"); return; }
-            var st = await WaitLlamaModelStateAsync(name, wantLoaded: true, 480000);
-            LogL(st switch
-            {
-                "loaded" => $"模型 {name} 已重载",
-                "failed" => $"模型 {name} 重载失败（看 llama-server 的输出）",
-                _ => $"模型 {name} 仍在重载（等超时了，可稍后看日志）",
-            });
         }
         finally { _llamaOp = ""; await RefreshLlamaStatesAsync(); if (!IsDisposed) RefreshStatusUi(); }
     }

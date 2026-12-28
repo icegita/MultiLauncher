@@ -57,10 +57,10 @@ public class Settings
     public string ExtraArgs { get; set; } = "";              // 原样追加到 Strata 引擎参数末尾
     public string ReasoningEffort { get; set; } = "";        // 共享默认思考档（2026-10-04）：none / low / medium / high；留空 = 不写（聊天页里设的照旧）。写进运行配置同名的 <tag>.shared-settings.json
     public bool OpenBrowser { get; set; } = true;            // 就绪后自动打开网页
-    public bool WakeOnRequest { get; set; } = false;         // Strata 的路由模式：壳常驻公开端口、Strata 跑内部端口，请求到达时唤醒/切换模型
-    public bool LlamaRouteMode { get; set; } = true;         // llama.cpp 的路由模式（B 段：模式条按模块各自记忆；默认 = 引擎原生路由）
+    // WakeOnRequest / LlamaRouteMode 已随统一路由形态删除（DEC-277）：旧 ini 键读不认、随下次保存消失。
+    // 四个模块都只有「按需唤醒」这一档：引擎跑内部端口、壳守公开口，请求到达时按 model 名唤醒。
     public string InternalPort { get; set; } = "";           // 内部端口；留空 = 公开端口 + 1
-    public string IdleStopMinutes { get; set; } = "10";      // 空闲停服分钟数；留空 = 关（只在路由模式生效）
+    public string IdleStopMinutes { get; set; } = "10";      // 空闲停服分钟数；留空 = 关
     public bool AutoStartService { get; set; } = false;      // 遗留字段（B 段拆成每模块一个）；只为迁移旧 ini 保留读入
     public bool AutoStartStrata { get; set; } = false;       // 打开启动器后自动启动 Strata 服务/网关
     public bool AutoStartLlama { get; set; } = false;        // 打开启动器后自动拉起 llama-server

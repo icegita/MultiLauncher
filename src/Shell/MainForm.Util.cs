@@ -105,7 +105,7 @@ public partial class MainForm
 
     // 卡片3 的模型按钮：**动作归各模块那一行**（DEC-100①b，与 BUG-039 同族的一处 —— 原来这里是
     // `if (backend == llama) { … }` 之后整段 Strata 流程，第三个模块的模型进来就会去拉 Strata 引擎）
-    // · Strata = 拉起/卸载选中模型、网关不动
+    // · Strata = 拉起/卸载选中模型、网关不动（网关没立会先把网关立起来，模型恒跑内部口）
     // · llama.cpp = 真加载/卸载/重载（用户规格 2026-10-01，见 MainForm.Llama.cs 的 LlamaModelAction）
     // · Ninfer = 「加载」起这一件（网关没立会先把网关立起来）、「卸载」只停引擎、网关留着
     void ModelAction()
@@ -122,15 +122,14 @@ public partial class MainForm
     //   点下去卸的是**实际在跑的那一件**（落点见各模块的 ModelAction），于是切件 = 先卸载再加载两步 ——
     //   与 Ninfer DEC-102③ 那条"不替用户停旧起新"的既有口径对齐；Strata 那一页也再不会出现
     //   点「加载」只弹"服务已经在运行。"的死胡同（StartService 第一行那条早退）。
-    // · llama 模型：忙时显示忙态（"加载中…"等）；单体模式固定「重载」
+    // · llama 模型：忙时显示忙态（"加载中…"等）；否则有模型加载着 = 「卸载」，没有 = 「加载」
     // 第 0 轮（DEC-094）：拆成一模块一个纯函数；DEC-141 起 Strata 那一支不再需要"跑的是不是选中的那件"这一档
     internal static string ModelActionTextForStrata(bool strataRunning, bool strataExternal)
         => (strataRunning || strataExternal) ? "卸载" : "加载";
 
-    internal static string ModelActionTextForLlama(string? llamaBusy, bool llamaAnyLoaded, bool routeMode)
+    internal static string ModelActionTextForLlama(string? llamaBusy, bool llamaAnyLoaded)
     {
         if (!string.IsNullOrEmpty(llamaBusy)) return llamaBusy;
-        if (!routeMode) return "重载";
         return llamaAnyLoaded ? "卸载" : "加载";
     }
 

@@ -209,15 +209,6 @@ internal sealed partial class UiPreviewForm : Form
         };
         card.Controls.Add(navBtn);
         card.Controls.Add(gearBtn);
-        // 左栏模式条（第五轮：状态显示 → 可点的切换按钮，右侧矢量 ⇄）
-        var modeBtn = new FlatButton
-        {
-            Text = "路由模式", ShowSwap = true, FillColor = UiTheme.Brand, HoverColor = UiTheme.BrandHover,
-            BorderColor = UiTheme.Brand, TextColor = UiTheme.BrandOn, Backdrop = UiTheme.Card, Radius = 8,
-            Height = UiTheme.S(f, 32), Width = UiTheme.S(f, 150),
-            Location = new Point(UiTheme.S(f, 306), UiTheme.S(f, 30)),
-        };
-        card.Controls.Add(modeBtn);
         f.Controls.Add(head);
         f.Controls.Add(card);
         // DEC-092：弹窗样式的 mock 走真弹窗那一条（ApplyDialog），别在出图台里另立一档标题色

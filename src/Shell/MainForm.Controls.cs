@@ -19,12 +19,6 @@ public partial class MainForm
     // 原「运行状态」标题行右侧的 _lblRunState 已删（2026-10-04）：它和下方「状态」键值行是同一串字，
     // 合并后由 _kv["状态"] 承担（字体 8.5pt + 状态色，见 RefreshLamp）。
     readonly Dictionary<string, Label> _kv = new();
-    // 启动模式：点左栏那根模式条切换（原来在卡片1 用下拉，第四轮之后挪到这里，卡片1 少一项 → 窗口能收窄）。
-    // B 段（DEC-025）：模式条按模块各自记忆；DEC-096（DEC-090 的落地）：它换成与卡1 后端方块**同一个公共控件**
-    // StackedToggle（当前枚 + 正下方露一条边 + 180ms 轮换动画），**形状仍通栏**（侧栏只有 S(210)，塞方块右边会空 148 逻辑）。
-    readonly StackedToggle _btnMode = new() { Band = true };
-    bool _routeModeStrata = true;               // Strata 的路由模式（壳网关）
-    bool _routeModeLlama = true;                // llama.cpp 的路由模式（引擎原生）
     readonly RoundedTextBox _txtApi = new() { ReadOnly = true, TabStop = false };
 
     // 主区标题行（B 段：模块切换 = 页头分段控件；打开配置 / 设置 在右）
@@ -433,10 +427,8 @@ public partial class MainForm
         if (!_applying && _config.Current.LlamaModel.Length > 0) ApplyLlamaRecord(_config.Current.LlamaModel);
         // 自动启动必须等窗口句柄建好（构造函数里 BeginInvoke 会抛 InvalidOperationException）。
         // B 段修订（2026-10-02 实跑反馈"设置里关了「自动启动服务 · Strata」还是会自动启动"）：
-        // 原来这里有一条「WakeOnRequest=true → 无条件立网关」（"请求唤醒=常驻网关"时代的遗留），
-        // 与"每模块一个自动启动开关"的新语义冲突——路由模式下开关关着，打开启动器照样把网关立起来。
-        // 现在**自动启动只由开关决定**：StartServer() 在路由模式下自己会先立网关（先占公开端口、
-        // 服务退到内部端口，顺序不变），开关关着就什么都不起。
+        // 现在**自动启动只由开关决定**：StartServer() 自己会先立网关（先占公开端口、服务退到内部端口，
+        // 顺序不变），开关关着就什么都不起。
         // B 段（DEC-025）：「自动启动服务」拆成每模块一个；停用的模块不起、也不弹模态框，只记一行
         // 第 0 轮 DEC-094：这里改成**遍历模块表**（加一个模块 = 表里多一行，这里跟着长出一格开关，不用再改这段）
         foreach (var v in _views)

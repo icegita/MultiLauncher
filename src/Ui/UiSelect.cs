@@ -55,6 +55,9 @@ internal sealed partial class DarkSelect : Control
     static extern IntPtr GetForegroundWindow();
 
     public event EventHandler? SelectedIndexChanged;
+    /// <summary>用户在下拉里点中的就是**当前已选中的那一项**（值没变，所以 SelectedIndexChanged 不会发）。
+    /// 2026-12-28 DEC-278：模型下拉靠它支持「再点一次当前模型 = 丢弃未保存草稿、按已保存配置重载」。</summary>
+    public event EventHandler? Reselected;
 
     public DarkSelect()
     {
@@ -91,6 +94,18 @@ internal sealed partial class DarkSelect : Control
     }
 
     public DarkItem? Selected => _sel >= 0 && _sel < _items.Count ? _items[_sel] : null;
+
+    // 用户在列表里点中第 i 项（唯一入口：弹出列表 Picked 与自检都走这里）：值变了发 SelectedIndexChanged；
+    // 点的就是当前那一项 → 值没变，另发 Reselected（模型下拉借此恢复已保存配置）。
+    void PickItem(int i)
+    {
+        if (i < 0 || i >= _items.Count || _items[i].Kind != DarkItemKind.Normal) return;
+        bool same = i == _sel;
+        SelectedIndex = i;
+        if (same) Reselected?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void PickForTest(int i) => PickItem(i);
 
     // 换列表：不触发 SelectedIndexChanged（调用方随后自己设选中项）
     public void SetItems(IEnumerable<DarkItem> items)
@@ -290,7 +305,7 @@ internal sealed partial class DarkSelect : Control
         f.Location = new Point(anchor.Left, y);
         // Picked/Cancelled 都**延迟**关窗（CloseDropDownLater）：这两个回调是在弹窗自己的 WndProc 栈上触发的，
         // 当场 Dispose 自己会让后续消息处理踩在已释放对象上（BUG-009 的那类坑）；选中值立即更新，关窗投到空闲时。
-        f.Picked += i => { CloseDropDownLater(); SelectedIndex = i; };
+        f.Picked += i => { CloseDropDownLater(); PickItem(i); };
         f.Cancelled += () => CloseDropDownLater();
         _popup = f;
         try

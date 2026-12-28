@@ -86,7 +86,7 @@ public partial class MainForm
 
     internal sealed class ConfigParseResult
     {
-        public bool SawAutoStartStrata, SawLlamaRoute;
+        public bool SawAutoStartStrata;
         public int X, Y, W, H;
         public bool Maximized;
         public WindowRect ToRect() => new(X, Y, W, H, Maximized);
@@ -176,7 +176,6 @@ public partial class MainForm
             if (section == "Current")
             {
                 if (key == nameof(Settings.AutoStartStrata)) res.SawAutoStartStrata = true;
-                if (key == nameof(Settings.LlamaRouteMode)) res.SawLlamaRoute = true;
                 if (key == nameof(Settings.LlamaSleepIdleMinutes)) sawSleepIdleMinutes = true;
                 if (key == nameof(Settings.GpuMutex)) sawGpuMutex = true;
                 if (key == nameof(Settings.GpuWakeWaitSec)) sawGpuWakeWait = true;
@@ -351,9 +350,8 @@ public partial class MainForm
                     _config.ModelSnaps, res);
                 (_winX, _winY, _winW, _winH, _winMax) = (res.X, res.Y, res.W, res.H, res.Maximized);
                 // B 段迁移（旧 ini 没有新键时）：单一「自动启动服务」→ 每模块一个（当年只作用于 Strata）；
-                // llama 的模式跟旧的全局模式（旧版两模块共用一个模式条）
+                // 启动模式两个旧键（WakeOnRequest / LlamaRouteMode）已随统一路由形态退役（DEC-277），不再迁移。
                 if (!res.SawAutoStartStrata && _config.Current.AutoStartService) _config.Current.AutoStartStrata = true;
-                if (!res.SawLlamaRoute) _config.Current.LlamaRouteMode = _config.Current.WakeOnRequest;
                 // 2026-12-22：Seppia 默认自动启动（0.1.10 首启把 False 写进了 ini）—— 旧 ini 缺迁移标记时一次性升成 True；
                 // 标记键随下一次保存落盘，之后用户在设置页手动关掉就不会再被翻回来。
                 try
