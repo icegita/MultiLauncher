@@ -183,7 +183,8 @@ public partial class MainForm
         // —— 这一页的**形状**（DEC-096：第三个模块之后，连"卡长什么样"都不完全一样，也摊进这张表）——
         /// 左栏模式条出不出面：Ninfer 只留按需唤醒那一档（DEC-083 第 4 条"服务常驻被否"）= false
         public required bool ModeBarShown { get; init; }
-        /// 「打开网页」那一格在本页出不出面：Ninfer 这一族不放（引擎没有网页界面，/docs 与 /stats 实测 404）。
+        /// 「打开网页」那一格在本页出不出面：只有 Ninfer 这一族不放（引擎没有网页界面，/docs 与 /stats 实测 404）；
+        /// Seppia 自带离线聊天网页端（serve 根路径 /），DEC-276 起也显示「打开网页」。
         /// DEC-107：不出面也**把那一格留空占位**（「高级」仍在下面那一格，位置与另两页对齐）——
         /// 卡2 从此三页同形（两行四格 + 右侧两枚按钮位）；「附加参数」Ninfer 也给了（DEC-107 他批复，
         /// 取代 DEC-083 第 6 条"不给"—— 起前护栏照旧判**实际命令行**，附加参数进不了护栏的盲区）。
@@ -708,7 +709,7 @@ public partial class MainForm
         SaveSectionEdits = () => { var st = SaveSeppiaSectionEdits(out var d); return (st, d); },
         PendingEdits = () => SeppiaPendingChanges(CollectSettings()).Count,
 
-        ModeBarShown = false, WebButtonShown = false, BackendBox = null,
+        ModeBarShown = false, WebButtonShown = true, BackendBox = null,   // DEC-276：Seppia 自带聊天网页端，卡2 出「打开网页」
         Card1Widths = static m => ((int)Math.Round(m.BoxW("00000") * 1.1), m.BoxW("255.255.255.255") - m.S(ModuleView.ReasonCutLogical), m.BoxW("255.255.255.255")),
     };
 

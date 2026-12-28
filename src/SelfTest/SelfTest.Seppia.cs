@@ -450,5 +450,29 @@ internal static partial class SelfTest
             && MainForm.UpdatePackageDeleteWanted(DialogResult.Yes)
             && askHook is -1 or 1,
             "挂接命中 " + askHook);
+
+        // S-25（DEC-276）：Seppia 自带离线聊天网页端 = serve 根路径 /，卡2「打开网页」出面（与 Strata / llama 同位）
+        {
+            var pageBak = uiForm.ActiveModuleForTest;
+            try
+            {
+                uiForm.SwitchModuleForTest("strata");
+                var webSlot = uiForm.Card2SideSlotsForTest().web;
+                uiForm.SwitchModuleForTest("seppia");
+                var seppiaSlot = uiForm.Card2SideSlotsForTest().web;
+                var badge = uiForm.NinferEngineBadgeForTest().Bounds;
+                var url = uiForm.SeppiaWebUrlForTest();
+                Check("S-25 Seppia 页卡2 出「打开网页」（与 Strata 同位、只读引擎铭牌仍在画外）",
+                    uiForm.View("seppia").WebButtonShown && seppiaSlot == webSlot
+                    && seppiaSlot.Left >= 0 && badge.Left < -1000,
+                    $"seppiaWeb={seppiaSlot} strataWeb={webSlot} badge={badge}");
+                Check("S-25b Seppia 网页入口 = serve 根路径 /（自带聊天页，不是 API 的 /v1）",
+                    Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                    && uri.Scheme == "http" && uri.AbsolutePath == "/" && uri.Query.Length == 0
+                    && uri.Port is >= 1 and <= 65535,
+                    url);
+            }
+            finally { uiForm.SwitchModuleForTest(pageBak); }
+        }
     }
 }

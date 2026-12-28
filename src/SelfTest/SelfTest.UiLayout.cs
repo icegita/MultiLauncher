@@ -122,8 +122,9 @@ internal static partial class SelfTest
                 // DEC-271/272 + BUG-099/100（2026-12-26）：Muse-Glimmer 调优、显存估算补漏、视觉读侧闭环与审计收口 → 升末位（0.1.18.2 → 0.1.18.3）。
                 // DEC-273（2026-12-27）：七条大包下载链全链跨次断点续传 → 升末位（0.1.18.3 → 0.1.18.4）。
                 // DEC-274/275（2026-12-27）：全链统一成功后问删安装包收口 + 审计修订 → 升末位（0.1.18.4 → 0.1.18.5）。
-                Check("版本号 = v0.1.18.5（csproj 0.1.18.5；DEC-274/275 那批，全链问删安装包与审计修订）",
-                    MainForm.VersionTag() == "v0.1.18.5", MainForm.VersionTag());
+                // DEC-276（2026-12-28）：Seppia 卡2 补「打开网页」入口（自带离线聊天网页端）→ 升末位（0.1.18.5 → 0.1.18.6）。
+                Check("版本号 = v0.1.18.6（csproj 0.1.18.6；DEC-276 那批，Seppia 网页入口）",
+                    MainForm.VersionTag() == "v0.1.18.6", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——

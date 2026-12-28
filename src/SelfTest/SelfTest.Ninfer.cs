@@ -1097,10 +1097,12 @@ internal static partial class SelfTest
                         var sWebStrata = fb260.Card2SideSlotsForTest().web;
                         fb260.SwitchModuleForTest("seppia");
                         var bOnSeppia = fb260.NinferEngineBadgeForTest();
-                        Check("DEC-260-3 非 Ninfer 页铭牌一律停在画外：Strata 的「打开网页」回原位、Seppia 维持原空位",
+                        var sWebSeppia = fb260.Card2SideSlotsForTest().web;
+                        Check("DEC-260-3 非 Ninfer 页铭牌一律停在画外：Strata 与 Seppia 的「打开网页」回原位（DEC-276）",
                             bOnStrata.Bounds.Left < -1000 && bOnSeppia.Bounds.Left < -1000
-                            && sWebStrata == webSlot && sWebStrata.Left >= 0,
-                            $"strataBadge={bOnStrata.Bounds} seppiaBadge={bOnSeppia.Bounds}");
+                            && sWebStrata == webSlot && sWebStrata.Left >= 0
+                            && sWebSeppia == webSlot && sWebSeppia.Left >= 0,
+                            $"strataBadge={bOnStrata.Bounds} seppiaBadge={bOnSeppia.Bounds} seppiaWeb={sWebSeppia}");
                     }
                     finally { fb260.SwitchModuleForTest(page0); }
                 }

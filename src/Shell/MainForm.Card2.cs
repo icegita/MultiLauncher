@@ -40,7 +40,7 @@ public partial class MainForm
             b.Font = _fSmall;
             b.Height = RowH;
         }
-        Tip.Set(_btnOpenWeb, "用浏览器打开激活模块的网页（Strata = 网关/服务端口；llama = WebUI 内部端口）");
+        Tip.Set(_btnOpenWeb, "用浏览器打开激活模块的网页（Strata = 网关/服务端口；llama = WebUI 内部端口；Seppia = 自带聊天页）");
         Tip.Set(_btnAdv, "展开后随激活模块切换内容：Strata 一套项、llama.cpp 另一套项");
 
         BuildAdvancedItems();
@@ -168,7 +168,7 @@ public partial class MainForm
             // 只把按钮藏起来，「高级」仍在下面那一格（不占位的话 Ninfer 页两枚按钮整体上浮、与另两页对不齐）。
             if (ActiveView.WebButtonShown) { _btnOpenWeb.Visible = true; _btnOpenWeb.SetBounds(CardPad + content - sideW, CardPad, sideW, RowH); }
             else { _btnOpenWeb.Visible = false; _btnOpenWeb.SetBounds(-2000, -2000, sideW, RowH); }
-            // DEC-260：只有 Ninfer 页把引擎铭牌摆进这一格（Strata / llama 显示「打开网页」，Seppia 维持原空位不变）。
+            // DEC-260：只有 Ninfer 页把引擎铭牌摆进这一格（Strata / llama / Seppia 都显示「打开网页」）。
             RefreshNinferEngineBadge();
             if (!ActiveView.WebButtonShown && string.Equals(ActiveView.Key, NinferKey, StringComparison.Ordinal))
                 _badgeNinferEngine.SetBounds(CardPad + content - sideW, CardPad, sideW, RowH);
