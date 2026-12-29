@@ -65,8 +65,12 @@ public partial class MainForm
         var modal = !wakeFromSection;
         if (ReloadSeppiaRecordIfChanged()) LogP("seppia.ini 被改过，已按文件重读");
         var s = wakeFromSection ? _config.Current.Clone() : CollectSettings();
-        if (wakeFromSection) SeppiaIni.LoadInto(s, SeppiaIniPath());
         var tag = string.IsNullOrWhiteSpace(tagOverride) ? SeppiaTag(s) : tagOverride.Trim();
+        if (wakeFromSection)
+        {
+            ApplySeppiaDefaultsForTag(s, tag);   // 网关唤醒切档：先复位本档出厂值再读文件，缺键不继承上一档的 ple_io 等
+            SeppiaIni.LoadInto(s, SeppiaIniPathFor(tag));
+        }
         s.SeppiaModel = tag;
         if (SeppiaStartDryRunForTest) { SeppiaLastStartTagForTest = tag; return; }
         if (!ModuleRegistry.SeppiaEnabled(s))
@@ -420,7 +424,7 @@ public partial class MainForm
 
     (string Path, string Note) SeppiaConfigTarget()
     {
-        var ini = SeppiaIniPath();
+        var ini = SeppiaIniPathFor(SeppiaTag(_config.Current));
         if (!File.Exists(ini)) return ("", $"找不到模型配置：{ini}（Seppia 侧的路径与参数都住在这份文件里）");
         return (ini, "");
     }

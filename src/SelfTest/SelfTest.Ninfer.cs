@@ -1401,6 +1401,16 @@ internal static partial class SelfTest
                     Check("DEC-273-2 跨次缓存命中：同长半截包直接认账、不删文件、不联网重试",
                         dnHit && dnErr.Length == 0 && File.Exists(dnPart) && new FileInfo(dnPart).Length == 1234,
                         dnErr);
+
+                    // DEC-282：update-dl 被 tmp 兜底扫收走后并不存在，Net.Download 必须自己把 dest 的父目录建出来
+                    // （否则七条链的 HttpClient 与 strata-launcher-net.py 全报 Could not find a part of the path）。
+                    // 用 cancel 在首轮请求前收手 = 纯离线验「目录建出来了」这一件，不碰网络。
+                    var dnNested = Path.Combine(dnProbeDir, "update-dl", "nested");
+                    var dnNestedDest = Path.Combine(dnNested, "pkg.part");
+                    Net.Download("https://example.invalid/selftest-only", dnNestedDest,
+                        Path.Combine(dnProbeDir, "no-python.exe"), out _, cancel: () => true, keepPartialOnCancel: true);
+                    Check("DEC-282-1 下载前自建 dest 父目录（缓存家被清掉后首次升级不报路径不存在）",
+                        Directory.Exists(dnNested), dnNested);
                 }
                 finally { MainForm.TryDeleteTree(dnProbeDir); }
 

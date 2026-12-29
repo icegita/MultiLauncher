@@ -7,9 +7,9 @@ namespace MultiLauncher;
 // Seppia 模块（第四模块，2026-12-22）—— 家底、参数拼装、端口与版本这一段。
 // 位置与形态：
 //   · 外部引擎 F:\Seppia\bin\seppia.exe（只拉起，不把上游代码/二进制打进仓库）；
-//   · 家底 = data\config\seppia\seppia.ini（壳写，key=value 平铺），备份在 data\backup\seppia\（留 3 份）；
-//   · 第一阶段只有一个固定模型档：tag = qwen4-35b-a3b-agentic387-ud-iq4_xs；对外 model-id 与壳里显示一致 = 这个档名
-//     （2026-12-22 按他反馈改：不再另起短名 qwen4-35b-a3b，避免壳里显示长档名、API 里却是短名）。
+//   · 家底 = data\config\seppia\<档名>.ini（壳写，key=value 平铺；默认档 = seppia.ini），备份在 data\backup\seppia\（留 3 份）；
+//   · 多档机制保留（2026-12-29 DEC-279 / 2026-12-30 DEC-282 撤掉内置第二档）：默认档 qwen4-35b-a3b-agentic387-ud-iq4_xs，其余档按需放 <档名>.ini；
+//     对外 model-id 与壳里显示一致 = 这个档名（2026-12-22 按他反馈改，不再另起短名 qwen4-35b-a3b）。
 public partial class MainForm
 {
     internal const string SeppiaIniFileName = "seppia.ini";
@@ -25,8 +25,8 @@ public partial class MainForm
     static string? _seppiaHomeForTest;
     internal static void UseTempSeppiaHomeForTest(string dir) => _seppiaHomeForTest = dir;
     internal static bool SeppiaHomeOverriddenForTest => _seppiaHomeForTest is not null;
-    internal static string SeppiaIniPath() => _seppiaHomeForTest is null
-        ? DefaultSeppiaIniPath() : Path.Combine(_seppiaHomeForTest, SeppiaIniFileName);
+    static string SeppiaConfigDir() => _seppiaHomeForTest ?? ModuleConfigDir("seppia");
+    internal static string SeppiaIniPath() => Path.Combine(SeppiaConfigDir(), SeppiaIniFileName);
 
     internal static string RealSeppiaIniBackupDir() => ModuleBackupDir("seppia");
     internal static string SeppiaBackupDir() => _seppiaHomeForTest is null
@@ -34,9 +34,9 @@ public partial class MainForm
     internal static List<string> ListSeppiaIniBackups() => ListBackupsIn(SeppiaBackupDir(), SeppiaIniBackupPrefix);
     internal static int TrimSeppiaIniBackups() => TrimBackupsIn(SeppiaBackupDir(), SeppiaBackupKeep, SeppiaIniBackupPrefix);
 
-    internal static bool BackupSeppiaIni(out string? name, out string error)
+    internal static bool BackupSeppiaIni(out string? name, out string error, string? tag = null)
     {
-        if (!BackupFileTo(SeppiaIniPath(), SeppiaBackupDir(), SeppiaIniBackupPrefix, out name, out error)) return false;
+        if (!BackupFileTo(SeppiaIniPathFor(tag), SeppiaBackupDir(), SeppiaIniBackupPrefix, out name, out error)) return false;
         TrimSeppiaIniBackups();
         return true;
     }
@@ -223,7 +223,7 @@ public partial class MainForm
         var list = new List<string>
         {
             "serve", (s.SeppiaModelPath ?? "").Trim(),
-            "--ple-io", "ram",
+            "--ple-io", SeppiaPleIoValue(s),
             "--kv-host-budget", "6gb",
             "--drafter", "hybrid",
             "--drafter-path", (s.SeppiaDrafterPath ?? "").Trim(),
@@ -291,6 +291,7 @@ public partial class MainForm
         var model = (s.SeppiaModelPath ?? "").Trim();
         if (model.Length == 0) return "模型文件没填（设置页 Seppia 节「模型文件」）。";
         if (!File.Exists(model)) return "找不到模型文件：" + model;
+        if (SeppiaSplitShardsProblem(model) is { } shardErr) return shardErr;
         var drafter = (s.SeppiaDrafterPath ?? "").Trim();
         if (drafter.Length == 0) return "草稿模型目录没填（设置页 Seppia 节「草稿模型目录」）。";
         if (!Directory.Exists(drafter) && !File.Exists(drafter)) return "找不到草稿模型目录：" + drafter;
@@ -301,6 +302,7 @@ public partial class MainForm
             if (!File.Exists(vision)) return "找不到视觉文件：" + vision + "\n\n把它放到该路径，或在设置页关掉「视觉」。";
         }
         if (SeppiaKvProblem(s.SeppiaKv) is { } kvErr) return "「KV 精度」这一格：" + kvErr;
+        if (SeppiaPleIoProblem(s.SeppiaPleIo) is { } pleErr) return "PLE I/O：" + pleErr;
         if (SeppiaCtxProblem(s.SeppiaCtx, SeppiaKvValue(s)) is { } ctxErr) return "「上下文」这一格：" + ctxErr;
         if (SeppiaEffortProblem(s.SeppiaEffort) is { } effErr) return "「思考深度」这一格：" + effErr;
         if (SeppiaMaxBatchProblem(s.SeppiaMaxBatch) is { } mbErr) return mbErr;
@@ -309,17 +311,17 @@ public partial class MainForm
         return null;
     }
 
-    // ---------------- 家底：seppia.ini 的读 / 写 / 备份 ----------------
+    // ---------------- 家底：按档分文件的读 / 写 / 备份 ----------------
 
     Dictionary<string, string> _seppiaEffective = new(StringComparer.OrdinalIgnoreCase);
     string _seppiaLoadedTag = "";
     string _seppiaIniStamp = "";
 
-    internal string SeppiaIniStamp()
+    internal string SeppiaIniStamp(string? tag = null)
     {
         try
         {
-            var p = SeppiaIniPath();
+            var p = SeppiaIniPathFor(tag);
             if (!File.Exists(p)) return "missing";
             var fi = new FileInfo(p);
             return "f:" + fi.LastWriteTimeUtc.Ticks + ":" + fi.Length;
@@ -330,11 +332,12 @@ public partial class MainForm
     void LoadSeppiaIntoCurrent()
     {
         var s = _config.Current;
-        s.SeppiaModel = SeppiaTag(s);
-        SeppiaIni.LoadInto(s, SeppiaIniPath());
+        var tag = SeppiaTag(s);
+        ApplySeppiaDefaultsForTag(s, tag);
+        SeppiaIni.LoadInto(s, SeppiaIniPathFor(tag));
         _seppiaEffective = SeppiaIni.ValuesOf(s);
         _seppiaLoadedTag = s.SeppiaModel;
-        _seppiaIniStamp = SeppiaIniStamp();
+        _seppiaIniStamp = SeppiaIniStamp(s.SeppiaModel);
         SyncSeppiaBaselineFromRecord();
     }
 
@@ -351,6 +354,7 @@ public partial class MainForm
         _savedParams.SeppiaCtx = s.SeppiaCtx;
         _savedParams.SeppiaKv = s.SeppiaKv;
         _savedParams.SeppiaEffort = s.SeppiaEffort;
+        _savedParams.SeppiaPleIo = s.SeppiaPleIo;
         _savedParams.SeppiaVision = s.SeppiaVision;
         _savedParams.SeppiaExtraArgs = s.SeppiaExtraArgs;
         _savedParams.SeppiaTemperature = s.SeppiaTemperature;
@@ -362,45 +366,43 @@ public partial class MainForm
         _savedParams.SeppiaMaxBatch = s.SeppiaMaxBatch;
     }
 
-    /// <summary>首启安顿家底（缺才建：默认配置），并把 seppia.ini 读进 Settings 载体与生效基线。</summary>
+    /// <summary>首启安顿家底（缺才建：默认档 seppia.ini），并把选中档读进 Settings 载体与生效基线。</summary>
     internal bool EnsureSeppiaIni(out string note)
     {
         note = "";
         var path = SeppiaIniPath();
-        bool created = false;
+        var created = false;
         try
         {
             if (!File.Exists(path))
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                var tmp = path + ".tmp";
-                File.WriteAllText(tmp, SeppiaIni.ToText(_config.Current), new UTF8Encoding(false));
-                File.Move(tmp, path, overwrite: true);
+                WriteSeppiaIniAtomically(path, _config.Current);
                 created = true;
             }
         }
         catch (Exception ex)
         {
-            LogP("seppia.ini 没能就位：" + ex.Message);
+            LogP("Seppia 家底没能就位：" + ex.Message);
             LoadSeppiaIntoCurrent();
             return false;
         }
         LoadSeppiaIntoCurrent();
-        if (created) note = "seppia.ini 已就位（默认配置）：" + path;
+        if (created) note = "Seppia 家底已就位（默认配置）：" + path;
         return true;
     }
 
-    /// <summary>按选中模型把 seppia.ini 读上界面（口径同 ApplyNinferRecord / ApplyLlamaRecord）。</summary>
+    /// <summary>按选中模型把对应档的家底读上界面（口径同 ApplyNinferRecord / ApplyLlamaRecord）。</summary>
     internal bool ApplySeppiaRecord(string tag)
     {
         tag = (tag ?? "").Trim();
         if (tag.Length == 0) tag = SeppiaDefaultTag;
         var s = CollectSettings();
-        s.SeppiaModel = tag;
-        SeppiaIni.LoadInto(s, SeppiaIniPath());
+        ApplySeppiaDefaultsForTag(s, tag);   // 先复位到本档出厂值，再让文件覆盖（缺键不继承上一档内存值）
+        var path = SeppiaIniPathFor(tag);
+        SeppiaIni.LoadInto(s, path);
         _seppiaEffective = SeppiaIni.ValuesOf(s);
         _seppiaLoadedTag = tag;
-        _seppiaIniStamp = SeppiaIniStamp();     // 刚按文件重读过：戳要跟上，否则下一次启动又会判"变了"再盖一遍界面草稿
+        _seppiaIniStamp = SeppiaIniStamp(tag);     // 刚按文件重读过：戳要跟上，否则下一次启动又会判"变了"再盖一遍界面草稿
         _config.Current.SeppiaModel = tag;
         _config.Current.SeppiaModelPath = s.SeppiaModelPath;
         _config.Current.SeppiaDrafterPath = s.SeppiaDrafterPath;
@@ -408,6 +410,7 @@ public partial class MainForm
         _config.Current.SeppiaCtx = s.SeppiaCtx;
         _config.Current.SeppiaKv = s.SeppiaKv;
         _config.Current.SeppiaEffort = s.SeppiaEffort;
+        _config.Current.SeppiaPleIo = s.SeppiaPleIo;
         _config.Current.SeppiaVision = s.SeppiaVision;
         _config.Current.SeppiaExtraArgs = s.SeppiaExtraArgs;
         _config.Current.SeppiaTemperature = s.SeppiaTemperature;
@@ -423,36 +426,34 @@ public partial class MainForm
         return true;
     }
 
-    /// <summary>拉起前比一次 seppia.ini 的版本戳：手改过就重读（没改 = 一个字节都不读，界面草稿照旧参与手动启动）。</summary>
+    /// <summary>拉起前比一次当前档家底的版本戳：手改过就重读（没改 = 一个字节都不读，界面草稿照旧参与手动启动）。</summary>
     internal bool ReloadSeppiaRecordIfChanged()
     {
-        var stamp = SeppiaIniStamp();
+        var tag = SeppiaTag(_config.Current);
+        var stamp = SeppiaIniStamp(tag);
         if (stamp.Length == 0 || stamp == _seppiaIniStamp) return false;
         _seppiaIniStamp = stamp;
-        ApplySeppiaRecord(SeppiaTag(_config.Current));
+        ApplySeppiaRecord(tag);
         return true;
     }
 
-    /// <summary>把 Settings 当前那档写进 seppia.ini（内容没变 = 一个字节都不写、也不留无谓备份）。</summary>
+    /// <summary>把 Settings 当前那档写进它的家底文件（内容没变 = 一个字节都不写、也不留无谓备份）。</summary>
     internal bool WriteSeppiaIniIfChanged(Settings s, out string detail, out string error)
     {
         detail = ""; error = "";
         var changes = SeppiaIni.Diff(_seppiaEffective, s);
         if (changes.Count == 0) return false;
-        var path = SeppiaIniPath();
+        var path = SeppiaIniPathFor(SeppiaTag(s));
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            if (File.Exists(path) && !BackupSeppiaIni(out _, out error))
+            if (File.Exists(path) && !BackupSeppiaIni(out _, out error, SeppiaTag(s)))
             {
                 error = "备份没做成，这次不写：" + error;
                 return false;
             }
-            var tmp = path + ".tmp";
-            File.WriteAllText(tmp, SeppiaIni.ToText(s), new UTF8Encoding(false));
-            File.Move(tmp, path, overwrite: true);
+            WriteSeppiaIniAtomically(path, s);
             _seppiaEffective = SeppiaIni.ValuesOf(s);
-            _seppiaIniStamp = SeppiaIniStamp();
+            _seppiaIniStamp = SeppiaIniStamp(SeppiaTag(s));
             detail = string.Join("、", changes);
             return true;
         }
@@ -462,6 +463,9 @@ public partial class MainForm
     internal List<string> SeppiaPendingChanges(Settings s) => SeppiaIni.Diff(_seppiaEffective, s);
     internal string SeppiaBaselineCtxForTest => _savedParams.SeppiaCtx;
     internal string SeppiaBaselineMaxBatchForTest => _savedParams.SeppiaMaxBatch;
+    internal string SeppiaCurrentTagForTest => SeppiaTag(_config.Current);
+    internal string SeppiaCurrentPleIoForTest => _config.Current.SeppiaPleIo;
+    internal string SeppiaCurrentModelPathForTest => _config.Current.SeppiaModelPath;
 
     /// <summary>主窗「保存」里 Seppia 那一步：把与生效基线不一样的键写进 seppia.ini。</summary>
     internal SegWrite SaveSeppiaSectionEdits(out string detail)
@@ -484,7 +488,7 @@ public partial class MainForm
 
     internal void RevealSeppiaIni()
     {
-        var p = SeppiaIniPath();
+        var p = SeppiaIniPathFor(SeppiaTag(_config.Current));
         if (!File.Exists(p))
         {
             LogP("模型配置不在：" + p + "（点一次「保存」或重启会生成默认配置）");
@@ -500,20 +504,22 @@ public partial class MainForm
         var snaps = ListSeppiaIniBackups();
         if (snaps.Count == 0)
         {
-            LogP("还没有配置备份（壳每次要写 seppia.ini 之前才存一份），没什么可恢复。");
+            LogP("还没有配置备份（壳每次要写 Seppia 家底之前才存一份），没什么可恢复。");
             Toast.Show(this, "还没有配置备份", Toast.Kind.Info);
             return;
         }
+        var target = SeppiaIniPathFor(SeppiaTag(_config.Current));
+        var name = Path.GetFileName(target);
         string? pick = snaps.Count == 1 ? snaps[0] : Dialogs.PickSnapshot(this, snaps, 0);
         if (pick is null) return;
         if (Dialogs.Confirm(this, "恢复 Seppia 的配置",
-                "会用这份备份覆盖现在的 seppia.ini：\n" + pick + "\n\n" +
+                "会用这份备份覆盖现在的 " + name + "：\n" + pick + "\n\n" +
                 "你现在文件里的改动会被替换（替换前会先存一份新备份，所以这一步也退得回去）。",
                 null, yes: "覆盖", no: "取消", danger: true) != DialogResult.Yes) return;
-        if (!File.Exists(SeppiaIniPath()))
+        if (!File.Exists(target))
         {
-            LogP("恢复没做：先找到现在的家底再说（" + SeppiaIniPath() + " 不在）。");
-            Toast.Show(this, "现在的 seppia.ini 不在，恢复取消", Toast.Kind.Warn);
+            LogP("恢复没做：先找到现在的家底再说（" + target + " 不在）。");
+            Toast.Show(this, "现在的 " + name + " 不在，恢复取消", Toast.Kind.Warn);
             return;
         }
         var bak = Path.Combine(SeppiaBackupDir(), pick);
@@ -523,16 +529,16 @@ public partial class MainForm
             Toast.Show(this, "那一份备份不在了，恢复取消", Toast.Kind.Warn);
             return;
         }
-        if (string.Equals(Sha256FileOrEmpty(bak), Sha256FileOrEmpty(SeppiaIniPath()), StringComparison.OrdinalIgnoreCase)
+        if (string.Equals(Sha256FileOrEmpty(bak), Sha256FileOrEmpty(target), StringComparison.OrdinalIgnoreCase)
             && Sha256FileOrEmpty(bak).Length > 0)
         {
-            LogP("恢复没做：现在这份 seppia.ini 与 " + pick + " 逐字节相同，什么都不用换。");
+            LogP("恢复没做：现在这份 " + name + " 与 " + pick + " 逐字节相同，什么都不用换。");
             Toast.Show(this, "现在这份就是要恢复的那一份，不用恢复", Toast.Kind.Info);
             return;
         }
         var deduped = DedupeBackupsByContent(SeppiaBackupDir(), SeppiaIniBackupPrefix);
         if (deduped > 0) LogP($"恢复前先按内容去重删掉 {deduped} 份重复备份");
-        if (!BackupBeforeRestore(SeppiaIniPath(), SeppiaBackupDir(), SeppiaIniBackupPrefix, out _, out var berr, out _))
+        if (!BackupBeforeRestore(target, SeppiaBackupDir(), SeppiaIniBackupPrefix, out _, out var berr, out _))
         {
             LogP("备份没做成，恢复取消：" + berr);
             Toast.Show(this, "备份没做成，恢复取消", Toast.Kind.Error);
@@ -540,7 +546,7 @@ public partial class MainForm
         }
         try
         {
-            File.Copy(bak, SeppiaIniPath(), overwrite: true);
+            File.Copy(bak, target, overwrite: true);
             TrimSeppiaIniBackups();
         }
         catch (Exception ex)
@@ -551,38 +557,55 @@ public partial class MainForm
         }
         ApplySeppiaRecord(SeppiaTag(_config.Current));   // 先把恢复后的家底读进 Settings，再按它重扫就绪态
         RefreshModels(SeppiaKey);
-        LogP($"已从备份 {pick} 恢复 seppia.ini（服务在跑的话要「停止 → 启动」才落到进程）");
+        LogP($"已从备份 {pick} 恢复 {name}（服务在跑的话要「停止 → 启动」才落到进程）");
         Toast.Show(this, "已恢复：" + pick, Toast.Kind.Ok);
     }
 
-    // ---------------- 扫描（单固定档） ----------------
+    // ---------------- 扫描（每档一份家底） ----------------
 
     List<ModelEntry> _seppiaModels = new();
 
     List<ModelEntry> ScanSeppiaModels() => ScanSeppiaModelsFor(_config.Current);
     internal static List<ModelEntry> ScanSeppiaModelsForTest(Settings s) => ScanSeppiaModelsFor(s);
 
-    static List<ModelEntry> ScanSeppiaModelsFor(Settings s)
+    static (bool Ready, string Note) SeppiaRecordReadiness(Settings s)
     {
-        var tag = SeppiaTag(s);
         var modelPath = (s.SeppiaModelPath ?? "").Trim();
         var drafter = (s.SeppiaDrafterPath ?? "").Trim();
         var vision = (s.SeppiaVisionPath ?? "").Trim();
-        bool ready = true;
-        string note = "";
-        if (modelPath.Length == 0) { ready = false; note = "没填模型文件"; }
-        else if (!File.Exists(modelPath)) { ready = false; note = "模型文件不存在：" + modelPath; }
-        else if (drafter.Length == 0) { ready = false; note = "没填草稿模型目录"; }
-        else if (!Directory.Exists(drafter) && !File.Exists(drafter)) { ready = false; note = "草稿模型目录不存在：" + drafter; }
-        else if (s.SeppiaVision && (vision.Length == 0 || !File.Exists(vision)))
+        if (modelPath.Length == 0) return (false, "没填模型文件");
+        if (!File.Exists(modelPath)) return (false, "模型文件不存在：" + modelPath);
+        if (SeppiaSplitShardsProblem(modelPath) is { } shardErr) return (false, shardErr);
+        if (drafter.Length == 0) return (false, "没填草稿模型目录");
+        if (!Directory.Exists(drafter) && !File.Exists(drafter)) return (false, "草稿模型目录不存在：" + drafter);
+        if (s.SeppiaVision && (vision.Length == 0 || !File.Exists(vision)))
+            return (false, vision.Length == 0 ? "没填视觉文件（或关掉视觉）" : "视觉文件不存在：" + vision);
+        return (true, "");
+    }
+
+    static List<ModelEntry> ScanSeppiaModelsFor(Settings s)
+    {
+        var curTag = SeppiaTag(s);
+        var tags = SeppiaProfileTags();
+        if (tags.Count == 0) tags.Add(curTag);   // 家底还没建：按当前 Settings 兜底（自检与此同口径）
+        var list = new List<ModelEntry>();
+        foreach (var tag in tags)
         {
-            ready = false;
-            note = vision.Length == 0 ? "没填视觉文件（或关掉视觉）" : "视觉文件不存在：" + vision;
+            Settings one;
+            if (string.Equals(tag, curTag, StringComparison.OrdinalIgnoreCase))
+            {
+                one = s;
+            }
+            else
+            {
+                one = s.Clone();
+                ApplySeppiaDefaultsForTag(one, tag);
+                SeppiaIni.LoadInto(one, SeppiaIniPathFor(tag));
+            }
+            var (ready, note) = SeppiaRecordReadiness(one);
+            list.Add(new ModelEntry(tag, SeppiaIniPathFor(tag), tag, ready, note) { Backend = ModelEntry.BackendSeppia });
         }
-        return new List<ModelEntry>
-        {
-            new(tag, SeppiaIniPath(), tag, ready, note) { Backend = ModelEntry.BackendSeppia },
-        };
+        return list;
     }
 
     // ---------------- 版本（无自动更新链；读 seppia.exe --version） ----------------
@@ -626,8 +649,8 @@ public partial class MainForm
 
     void RefreshSeppiaTips()
     {
-        Tip.Set(_txtModelName, "Seppia 侧：固定单档，对外 model-id 就是壳里显示的档名（只展示，不可编辑）");
-        Tip.Set(_txtContext, "Seppia 的 --ctx（所有并发槽共享的 KV 池上限，默认 524288）；改了写进 seppia.ini");
+        Tip.Set(_txtModelName, "Seppia 侧：多档并存（卡3 下拉切换），对外 model-id 就是壳里显示的档名（只展示，不可编辑）");
+        Tip.Set(_txtContext, "Seppia 的 --ctx（所有并发槽共享的 KV 池上限，默认 524288）；改了写进当前档的家底 ini");
         Tip.Set(_cboKvSeppia, "KV 精度：int8（默认，实跑上限 1M）/ seal2（2-bit，约省 3.3× KV 显存，上限 2M；Agentic387 质量未验收）");
         Tip.Set(_cboSeppiaReasoning, "Seppia 的 --default-effort（none/off/minimal/low/medium/high/xhigh/max）；留空 = 不写这枚旗标");
         Tip.Set(_txtPortSeppia, "公开端口（Seppia 默认 8070）：客户端连的就是它；壳网关守这个口，引擎跑内部口");

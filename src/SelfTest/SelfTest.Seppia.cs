@@ -126,7 +126,7 @@ internal static partial class SelfTest
 
         var home = MainForm.Scratch("selftest-seppia-ini");
         try { Directory.CreateDirectory(home); } catch { /* 建不出来下面会红 */ }
-        var homeBak = MainForm.SeppiaIniPath();
+        var homeBak = Path.GetDirectoryName(MainForm.SeppiaIniPath()) ?? "";
         MainForm.UseTempSeppiaHomeForTest(home);
         try
         {
@@ -164,7 +164,7 @@ internal static partial class SelfTest
         {
             var root = MainForm.Scratch("selftest-seppia-scan");
             try { Directory.CreateDirectory(root); } catch { /* 建不出来下面会红 */ }
-            var homeBak2 = MainForm.SeppiaIniPath();
+            var homeBak2 = Path.GetDirectoryName(MainForm.SeppiaIniPath()) ?? "";
             var mdl = Path.Combine(root, "m.gguf");
             var drf = Path.Combine(root, "dflash2");
             var vis = Path.Combine(root, "mmproj.gguf");
@@ -404,15 +404,25 @@ internal static partial class SelfTest
         var curHome = Path.GetDirectoryName(curIni) ?? "";
         try
         {
-            File.WriteAllText(Path.Combine(baseHome, MainForm.SeppiaIniFileName),
-                "# test\nmodel_path = C:\\m.gguf\ndrafter_path = C:\\dflash2\nvision_path = C:\\mmproj.gguf\n" +
-                "ctx = 1048576\neffort = xhigh\nvision = true\nextra_args =\nmax_batch = 8\ntemperature = 0.6\n",
-                new UTF8Encoding(false));
+            var baselineText = "# test\nmodel_path = C:\\m.gguf\ndrafter_path = C:\\dflash2\nvision_path = C:\\mmproj.gguf\n" +
+                "ctx = 1048576\neffort = xhigh\nvision = true\nextra_args =\nmax_batch = 8\ntemperature = 0.6\n";
+            // 按当前选中档取家底（DEC-226 / BUG-052：用例不许把用户选的档钉死）
+            var curTag = "";
+            try
+            {
+                foreach (var line in File.ReadAllLines(MainForm.ConfigPathForTest))
+                    if (line.Trim().StartsWith("SeppiaModel=", StringComparison.OrdinalIgnoreCase))
+                        curTag = line.Trim()["SeppiaModel=".Length..].Trim();
+            }
+            catch { /* 读不动 = 默认档 */ }
             MainForm.UseTempSeppiaHomeForTest(baseHome);
+            File.WriteAllText(MainForm.SeppiaIniPath(), baselineText, new UTF8Encoding(false));
+            if (curTag.Length > 0)
+                File.WriteAllText(MainForm.SeppiaIniPathFor(curTag), baselineText, new UTF8Encoding(false));
             using (var fBase = new MainForm())
             {
                 fBase.CreateControl();
-                Check("S-19 家底值同步进磁盘基线（构造早于 seppia.ini 装载）：ctx=1048576 / max_batch=8 不会被 ForDisk 写回默认",
+                Check("S-19 家底值同步进磁盘基线（构造早于家底装载，跟随当前选中档）：ctx=1048576 / max_batch=8 不会被 ForDisk 写回默认",
                     fBase.SeppiaBaselineCtxForTest == "1048576" && fBase.SeppiaBaselineMaxBatchForTest == "8",
                     $"ctx={fBase.SeppiaBaselineCtxForTest} maxbatch={fBase.SeppiaBaselineMaxBatchForTest}");
             }
@@ -473,6 +483,135 @@ internal static partial class SelfTest
                     url);
             }
             finally { uiForm.SwitchModuleForTest(pageBak); }
+        }
+
+        // S-26~S-35（DEC-279/281/282）：Seppia 多档机制（内置第二档已撤，用合成档名验通用能力）
+        {
+            const string extraTag = "test-extra-profile";
+            var dir = MainForm.Scratch("selftest-seppia-profiles");
+            try { Directory.CreateDirectory(dir); } catch { /* 建不出来下面会红 */ }
+            var profilesHomeBak = Path.GetDirectoryName(MainForm.SeppiaIniPath()) ?? "";
+            MainForm.UseTempSeppiaHomeForTest(dir);
+            string QVal(List<string> a, string flag)
+            {
+                int i = a.IndexOf(flag);
+                return i >= 0 && i + 1 < a.Count ? a[i + 1] : "";
+            }
+            try
+            {
+                var baseS = new Settings();
+                Check("S-26 档到家底映射：默认档仍是 seppia.ini，其余档 = <档名>.ini，非法字符被洗掉",
+                    MainForm.SeppiaIniPathFor(MainForm.SeppiaDefaultTag) == MainForm.SeppiaIniPath()
+                    && MainForm.SeppiaIniPathFor(extraTag).EndsWith(extraTag + ".ini", StringComparison.Ordinal)
+                    && MainForm.SeppiaIniPathFor("../evil tag").Contains("_evil_tag.ini", StringComparison.Ordinal)
+                    && MainForm.SeppiaIniPathFor("") == MainForm.SeppiaIniPath(),
+                    MainForm.SeppiaIniPathFor(extraTag));
+
+                var extra = baseS.Clone();
+                extra.SeppiaModel = extraTag;
+                extra.SeppiaCtx = "524288"; extra.SeppiaEffort = "high"; extra.SeppiaPleIo = "mmap"; extra.SeppiaMaxBatch = "2";
+                extra.SeppiaTemperature = "1.0"; extra.SeppiaTopP = "0.95"; extra.SeppiaTopK = "20";
+                extra.SeppiaMinP = "0.0"; extra.SeppiaPresence = "0.0"; extra.SeppiaRepeatPenalty = "1.0";
+                var argvExtra = MainForm.SeppiaArgv(extra, 8071);
+                Check("S-27 额外档参数出命令行：512K + 推荐采样六格 + effort=high + ple-io mmap + 并发 2，草稿/视觉沿用现成件",
+                    QVal(argvExtra, "--ple-io") == "mmap" && QVal(argvExtra, "--ctx") == "524288"
+                    && QVal(argvExtra, "--temperature") == "1.0" && QVal(argvExtra, "--top-p") == "0.95"
+                    && QVal(argvExtra, "--top-k") == "20" && QVal(argvExtra, "--min-p") == "0.0"
+                    && QVal(argvExtra, "--presence-penalty") == "0.0" && QVal(argvExtra, "--repeat-penalty") == "1.0"
+                    && QVal(argvExtra, "--default-effort") == "high" && QVal(argvExtra, "--max-batch") == "2"
+                    && QVal(argvExtra, "--model-id") == extraTag
+                    && QVal(argvExtra, "--drafter-path") == baseS.SeppiaDrafterPath
+                    && QVal(argvExtra, "--vision") == baseS.SeppiaVisionPath,
+                    string.Join(" ", argvExtra));
+
+                Check("S-28 PLE I/O 归一与校验：auto/direct/mmap/ram 合法，乱词拒；老档默认 ram 不被动",
+                    MainForm.SeppiaPleIoValue(new Settings()) == "ram"
+                    && MainForm.SeppiaPleIoValue(extra) == "mmap"
+                    && MainForm.SeppiaPleIoProblem("auto") is null && MainForm.SeppiaPleIoProblem("direct") is null
+                    && MainForm.SeppiaPleIoProblem("mmap") is null && MainForm.SeppiaPleIoProblem("ram") is null
+                    && MainForm.SeppiaPleIoProblem("") is null && MainForm.SeppiaPleIoProblem("disk") is not null,
+                    "val=" + MainForm.SeppiaPleIoValue(extra));
+
+                var shard1 = Path.Combine(dir, "Test-Model-00001-of-00002.gguf");
+                var shard2 = Path.Combine(dir, "Test-Model-00002-of-00002.gguf");
+                try { File.WriteAllBytes(shard1, new byte[] { 1, 2, 3 }); } catch { }
+                Check("S-29 分片 GGUF 校验：缺第二片当场点名",
+                    MainForm.SeppiaSplitShardsProblem(shard1) is { } se && se.Contains("00002-of-00002"),
+                    MainForm.SeppiaSplitShardsProblem(shard1) ?? "null");
+                try { File.WriteAllBytes(shard2, new byte[] { 4, 5 }); } catch { }
+                Check("S-29b 分片齐了放行；单文件与主文件不在都不误报",
+                    MainForm.SeppiaSplitShardsProblem(shard1) is null
+                    && MainForm.SeppiaSplitShardsProblem(Path.Combine(dir, "single.gguf")) is null
+                    && MainForm.SeppiaSplitShardsProblem(Path.Combine(dir, "absent-00001-of-00002.gguf")) is null,
+                    "ok");
+
+                var extraDisk = extra.Clone();
+                extraDisk.SeppiaModelPath = shard1;
+                extraDisk.SeppiaDrafterPath = dir;
+                extraDisk.SeppiaVision = false;
+                File.WriteAllText(MainForm.SeppiaIniPathFor(MainForm.SeppiaDefaultTag), SeppiaIni.ToText(baseS), new UTF8Encoding(false));
+                File.WriteAllText(MainForm.SeppiaIniPathFor(extraTag), SeppiaIni.ToText(extraDisk), new UTF8Encoding(false));
+                var tags = MainForm.SeppiaProfileTags();
+                var scanned = MainForm.ScanSeppiaModelsForTest(baseS);
+                Check("S-30 多档发现：两份家底 -> 两个档，默认档在前；额外档从自己那份读、就绪判定认两片齐",
+                    tags.Count == 2 && tags[0] == MainForm.SeppiaDefaultTag && tags[1] == extraTag
+                    && scanned.Count == 2 && scanned[0].Tag == MainForm.SeppiaDefaultTag
+                    && scanned[0].ConfigPath == MainForm.SeppiaIniPathFor(MainForm.SeppiaDefaultTag)
+                    && scanned[1].Tag == extraTag && scanned[1].Ready
+                    && scanned[1].ConfigPath == MainForm.SeppiaIniPathFor(extraTag),
+                    string.Join("/", tags) + " ready=" + string.Join("/", scanned.Select(x => x.Ready)));
+
+                var stampBefore = uiForm.SeppiaListStamp();
+                File.WriteAllText(Path.Combine(dir, "extra-profile.ini"), SeppiaIni.ToText(extraDisk), new UTF8Encoding(false));
+                Check("S-31 列表戳覆盖整个档目录：新加一份档 ini 戳就变（DEC-222 重扫能带上）",
+                    stampBefore.Length > 0 && uiForm.SeppiaListStamp() != stampBefore,
+                    "before=" + stampBefore + " after=" + uiForm.SeppiaListStamp());
+                File.Delete(Path.Combine(dir, "extra-profile.ini"));
+
+                using (var fProf = new MainForm())
+                {
+                    fProf.CreateControl();
+                    fProf.ApplySeppiaRecord(extraTag);
+                    Check("S-32 切档读盘：ApplySeppiaRecord 把额外档的 512K/推荐参数/ple_io=mmap 读上当前档",
+                        fProf.SeppiaCurrentTagForTest == extraTag
+                        && fProf.SeppiaCurrentPleIoForTest == "mmap"
+                        && fProf.SeppiaCurrentModelPathForTest == shard1,
+                        "tag=" + fProf.SeppiaCurrentTagForTest + " ple=" + fProf.SeppiaCurrentPleIoForTest);
+                    fProf.ApplySeppiaRecord(MainForm.SeppiaDefaultTag);
+                    Check("S-33 切回默认档：IQ4 家底一字未动，ple_io 仍 ram、默认上下文 524288",
+                        fProf.SeppiaCurrentTagForTest == MainForm.SeppiaDefaultTag
+                        && fProf.SeppiaCurrentPleIoForTest == "ram"
+                        && fProf.SeppiaCurrentModelPathForTest == baseS.SeppiaModelPath,
+                        "tag=" + fProf.SeppiaCurrentTagForTest + " ple=" + fProf.SeppiaCurrentPleIoForTest);
+                }
+
+                var round = extra.Clone();
+                round.SeppiaPleIo = "bogus";
+                SeppiaIni.LoadInto(round, MainForm.SeppiaIniPathFor(extraTag));
+                Check("S-34 seppia.ini 往返带上 ple_io：Diff 能报出 PLE I/O 改动，LoadInto 读回 mmap",
+                    round.SeppiaPleIo == "mmap"
+                    && SeppiaIni.Diff(SeppiaIni.ValuesOf(round), extraDisk).Count == 0
+                    && SeppiaIni.Diff(SeppiaIni.ValuesOf(round), extra).Any(d => d.StartsWith("模型文件", StringComparison.Ordinal))
+                    && SeppiaIni.Keys.Contains(SeppiaIni.KeyPleIo),
+                    "ple=" + round.SeppiaPleIo);
+
+                // S-35（跨档 ple_io 泄漏回归，2026-12-30）：老 seppia.ini 没有 ple_io 键，
+                // 从额外档（mmap）切回来时必须回 ram，不能继承上一档内存值。
+                var noPle = SeppiaIni.ToText(baseS).Replace("ple_io = ram\r\n", "").Replace("ple_io = ram\n", "");
+                File.WriteAllText(MainForm.SeppiaIniPathFor(MainForm.SeppiaDefaultTag), noPle, new UTF8Encoding(false));
+                using (var fLeak = new MainForm())
+                {
+                    fLeak.CreateControl();
+                    fLeak.ApplySeppiaRecord(extraTag);
+                    var exPle = fLeak.SeppiaCurrentPleIoForTest;
+                    fLeak.ApplySeppiaRecord(MainForm.SeppiaDefaultTag);
+                    var defPle = fLeak.SeppiaCurrentPleIoForTest;
+                    Check("S-35 切档不漏 ple_io：额外档 mmap → 回默认档（ini 缺键）必须回 ram，不继承 mmap",
+                        exPle == "mmap" && defPle == "ram",
+                        $"extra={exPle} default={defPle}");
+                }
+            }
+            finally { MainForm.UseTempSeppiaHomeForTest(profilesHomeBak); }
         }
     }
 }

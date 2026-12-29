@@ -69,8 +69,20 @@ public partial class MainForm
     /// <summary>Ninfer 侧列表戳 = <c>ninfer_models.ini</c> 的「原件时刻 + 字节数」。</summary>
     internal string NinferListStamp() => ListStampOfFile(NinferIniPath());
 
-    /// <summary>Seppia 侧列表戳 = <c>seppia.ini</c> 的「原件时刻 + 字节数」。</summary>
-    internal string SeppiaListStamp() => ListStampOfFile(SeppiaIniPath());
+    /// <summary>Seppia 侧列表戳 = 所有档家底 ini 的「文件名 + 原件时刻 + 字节数」拼接（增删档也会变）。</summary>
+    internal string SeppiaListStamp()
+    {
+        try
+        {
+            var dir = SeppiaConfigDir();
+            if (!Directory.Exists(dir)) return "missing";
+            var sb = new StringBuilder();
+            foreach (var f in Directory.GetFiles(dir, "*.ini").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                sb.Append(Path.GetFileName(f)).Append('=').Append(ListStampOfFile(f)).Append(';');
+            return sb.ToString();
+        }
+        catch { return ""; }
+    }
 
     /// <summary>文件不在给固定串「missing」而不是空串 —— 空串是"判不了"，而"整份文件被删掉"是一件**要跟上的变化**。</summary>
     static string ListStampOfFile(string path)

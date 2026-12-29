@@ -269,7 +269,7 @@ public partial class MainForm
         nameof(Settings.Qwen4MtpSpec),
         // Seppia（第四模块，2026-12-22）：模型路径/参数那一批的家在 seppia.ini，[Current] 只当界面载体。
         nameof(Settings.SeppiaModelPath), nameof(Settings.SeppiaDrafterPath), nameof(Settings.SeppiaVisionPath),
-        nameof(Settings.SeppiaCtx), nameof(Settings.SeppiaKv), nameof(Settings.SeppiaEffort), nameof(Settings.SeppiaVision),
+        nameof(Settings.SeppiaCtx), nameof(Settings.SeppiaKv), nameof(Settings.SeppiaEffort), nameof(Settings.SeppiaPleIo), nameof(Settings.SeppiaVision),
         nameof(Settings.SeppiaExtraArgs),
         nameof(Settings.SeppiaTemperature), nameof(Settings.SeppiaTopP), nameof(Settings.SeppiaTopK),
         nameof(Settings.SeppiaMinP), nameof(Settings.SeppiaPresence), nameof(Settings.SeppiaRepeatPenalty),

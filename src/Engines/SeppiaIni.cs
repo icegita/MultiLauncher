@@ -2,8 +2,8 @@ using System.Text;
 
 namespace MultiLauncher;
 
-// Seppia 的家底（`data\config\seppia\seppia.ini`，壳写、key=value 平铺）。
-// 第一阶段只有一个固定模型档：模型/草稿/视觉路径 + 上下文/思考档/视觉开关/附加参数都住这一份。
+// Seppia 的家底（`data\config\seppia\<档名>.ini`，壳写、key=value 平铺；默认档 = seppia.ini）。
+// 每档一份：模型/草稿/视觉路径 + 上下文/思考档/PLE I/O/视觉开关/附加参数都住自己那一份。
 // 写盘与备份归 MainForm.SeppiaConfig.cs（BackupFileTo / TrimBackupsIn 那一套）；这里只做纯解析与取值。
 internal static class SeppiaIni
 {
@@ -13,6 +13,7 @@ internal static class SeppiaIni
     internal const string KeyCtx = "ctx";
     internal const string KeyKv = "kv";
     internal const string KeyEffort = "effort";
+    internal const string KeyPleIo = "ple_io";
     internal const string KeyVision = "vision";
     internal const string KeyExtraArgs = "extra_args";
     internal const string KeyTemperature = "temperature";
@@ -25,7 +26,7 @@ internal static class SeppiaIni
 
     internal static readonly string[] Keys =
     {
-        KeyModelPath, KeyDrafterPath, KeyVisionPath, KeyCtx, KeyKv, KeyEffort, KeyVision, KeyExtraArgs,
+        KeyModelPath, KeyDrafterPath, KeyVisionPath, KeyCtx, KeyKv, KeyEffort, KeyPleIo, KeyVision, KeyExtraArgs,
         KeyTemperature, KeyTopP, KeyTopK, KeyMinP, KeyPresence, KeyRepeatPenalty, KeyMaxBatch,
     };
 
@@ -58,6 +59,7 @@ internal static class SeppiaIni
         [KeyCtx] = (s.SeppiaCtx ?? "").Trim(),
         [KeyKv] = MainForm.SeppiaKvValue(s),
         [KeyEffort] = (s.SeppiaEffort ?? "").Trim(),
+        [KeyPleIo] = MainForm.SeppiaPleIoValue(s),
         [KeyVision] = s.SeppiaVision ? "true" : "false",
         [KeyExtraArgs] = (s.SeppiaExtraArgs ?? "").Trim(),
         [KeyTemperature] = (s.SeppiaTemperature ?? "").Trim(),
@@ -95,6 +97,7 @@ internal static class SeppiaIni
         s.SeppiaCtx = Get(KeyCtx, s.SeppiaCtx);
         s.SeppiaKv = Get(KeyKv, s.SeppiaKv);
         s.SeppiaEffort = Get(KeyEffort, s.SeppiaEffort);
+        s.SeppiaPleIo = Get(KeyPleIo, s.SeppiaPleIo);
         s.SeppiaVision = ParseBool(Get(KeyVision, s.SeppiaVision ? "true" : "false"));
         s.SeppiaExtraArgs = Get(KeyExtraArgs, s.SeppiaExtraArgs);
         s.SeppiaTemperature = Get(KeyTemperature, s.SeppiaTemperature);
@@ -121,6 +124,7 @@ internal static class SeppiaIni
         KeyCtx => "上下文",
         KeyKv => "KV 精度",
         KeyEffort => "思考深度",
+        KeyPleIo => "PLE I/O",
         KeyVision => "视觉",
         KeyExtraArgs => "附加参数",
         KeyTemperature => "temperature",

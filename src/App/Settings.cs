@@ -163,9 +163,9 @@ public class Settings
 
     // ================= Seppia（第四模块，2026-12-22；外部引擎 F:\Seppia\bin\seppia.exe）=================
     // 服务/身份/端口/开关落 [Current]（反射读写）；模型那一档的路径与参数是界面载体，
-    // 家底在 data\config\seppia\seppia.ini（随 RetiredCurrentKeys 不落 [Current]，见 MainForm.SeppiaConfig.cs）。
+    // 家底在 data\config\seppia\<档名>.ini（默认档 = seppia.ini；随 RetiredCurrentKeys 不落 [Current]，见 MainForm.SeppiaConfig.cs）。
     public bool EnableSeppia { get; set; } = true;               // Seppia 模块
-    public string SeppiaModel { get; set; } = "";                // 选中的模型 tag（第一阶段只有一个固定档）
+    public string SeppiaModel { get; set; } = "";                // 选中的模型 tag（默认档 IQ4_XS；多档机制保留）
     public string SeppiaDir { get; set; } = @"F:\Seppia";        // Seppia 安装目录（exe = bin\seppia.exe）
     public string SeppiaPort { get; set; } = "8070";             // 公开端口（壳网关听的口）
     public string SeppiaInternalPort { get; set; } = "";         // 引擎实际绑的内部口；留空 = 公开口 + 1（8071），撞车自动避让
@@ -180,6 +180,7 @@ public class Settings
     public string SeppiaCtx { get; set; } = "524288";            // --ctx（所有并发槽共享的 KV 池上限）
     public string SeppiaKv { get; set; } = "int8";               // KV 精度：int8（默认，上限 1M）/ seal2（2-bit，上限 2M）
     public string SeppiaEffort { get; set; } = "xhigh";          // --default-effort；空白 = 不写这枚旗标
+    public string SeppiaPleIo { get; set; } = "ram";             // --ple-io（每档一份，默认 ram = UVA pinned zero-copy GPU gather）
     public bool SeppiaVision { get; set; } = true;               // 视觉：关 = 不传 --vision 与 vision 量化
     public string SeppiaExtraArgs { get; set; } = "";            // 原样追加到命令行末尾（走参数护栏）
     // 高级区：采样六格（空白 = 不写，用引擎默认）+ 并发数（--max-batch，默认 1，上限 16）

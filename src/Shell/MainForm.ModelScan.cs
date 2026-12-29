@@ -259,7 +259,7 @@ public partial class MainForm
         else if (!ninferOn && _ninferModels.Count > 0) _ninferModels = new List<ModelEntry>();   // 模块停用 = 全隐身
         if (seppiaOn && wantSeppia)
         {
-            LogP($"已解析 {_seppiaModels.Count} 个 Seppia 模型（{SeppiaIniPath()}）");
+            LogP($"已解析 {_seppiaModels.Count} 个 Seppia 模型（{SeppiaIniPathFor(SeppiaTag(_config.Current))} 等）");
             foreach (var m in _seppiaModels.Where(m => !m.Ready))
                 LogP($"  Seppia 模型 {m.Tag} 不可用：{m.Note}");
         }

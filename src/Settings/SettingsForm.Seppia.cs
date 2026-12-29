@@ -11,12 +11,12 @@ internal sealed partial class SettingsForm : Form
         GroupTitle(page, "共用");
         ValueRow(page, "内部端口", "引擎实际绑定的端口。留空 = 公开端口 + 1，撞车会自动避让。",
             _s.SeppiaInternalPort, v => _s.SeppiaInternalPort = v);
-        AboutRow(page, "模型配置", MainForm.SeppiaIniPath(), openText: "打开", onOpen: () => _main.RevealSeppiaIni());
+        AboutRow(page, "模型配置", MainForm.SeppiaIniPathFor(MainForm.SeppiaTag(_s)), openText: "打开", onOpen: () => _main.RevealSeppiaIni());
 
         GroupTitle(page, "引擎");
         ValueRow(page, "目录", "Seppia 安装目录（含 bin\\seppia.exe）。",
             _s.SeppiaDir, v => _s.SeppiaDir = v, pb: PathBtn.PickFolder);
-        ValueRow(page, "模型文件", "主 GGUF（Qwen4-35B-A3B Agentic387 单文件）。",
+        ValueRow(page, "模型文件", "当前档主 GGUF（拆分分片填 00001-of-0000N 那一片；每档各有自己的家底 ini）。",
             _s.SeppiaModelPath, v => _s.SeppiaModelPath = v, pb: PathBtn.PickFileAny);
         ValueRow(page, "草稿模型目录", "DFlash2 草稿模型目录（含 model.safetensors）。",
             _s.SeppiaDrafterPath, v => _s.SeppiaDrafterPath = v, pb: PathBtn.PickFolder);

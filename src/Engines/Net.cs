@@ -69,6 +69,15 @@ internal static class Net
         long done = 0, total = expectSize;
         int zeroRun = 0;
         var notes = new List<string>();
+        // 统一缓存家 data\tmp\update-dl\ 是按需建的（DEC-273 才改的落点），清过 tmp 或首次升级时并不存在；
+        // 下载之前先把 dest 的父目录建好，否则 HttpClient 与 Python 助手都会报「Could not find a part of the path」。
+        // 建在这一处 = 所有更新链（含以后接入的新引擎）自动带上，不用各链自己记着建目录。
+        try
+        {
+            var dir = Path.GetDirectoryName(dest);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        }
+        catch (Exception ex) { error = "下载目录建不出来：" + ex.Message; return false; }
         // 跨次续传：缓存开关打开时先看 dest 上留的半截包（调用方用指纹文件名保证不与别的包串）
         if (keepPartialOnCancel)
         {
