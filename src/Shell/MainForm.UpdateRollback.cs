@@ -191,7 +191,7 @@ public partial class MainForm
             BeginInvoke(new Action(() =>
             {
                 RefreshVersions();
-                RefreshModels();
+                RefreshModels(StrataKey);   // DEC-284：回退只动 Strata 自己，不惊动另三家日志
                 LogS("回退完成，点「启动」即可用回退后的版本跑模型");
                 Toast.Show(this, "已回退到 " + entry + "，点「启动」即用回退后的版本跑模型", Toast.Kind.Ok);
             }));

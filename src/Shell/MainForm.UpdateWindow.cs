@@ -528,7 +528,11 @@ public partial class MainForm
             // 以前在它之后插值，升级成功的弹窗弹出来是「已升级到 ，引擎也同步…」（空号）。
             string doneTag = _remoteTag;
             RefreshVersions();
-            RefreshModels();
+            // DEC-284：四模块家底各自收口，Strata 升级 / 回退只可能动 Strata 自己的模型配置列表；
+            // 取消与下载 / 解压 / 校验 / 停服务失败那几支本机一个字没动，连 Strata 也不用重扫。
+            // 仅成功、引擎同步失败（源码已覆盖）、异常（保守）三支按作用域重扫 Strata，
+            // 不再给 llama / Ninfer / Seppia 的日志平白添扫描行（DEC-097⑤ 的「Strata 升级全量」口径随之退役）。
+            if (ok || stage == "engine" || stage == "exception") RefreshModels(StrataKey);
             SetButtons(_process is { HasExited: false });
             SetState(_process is { HasExited: false } ? "● 运行中" : "已停止", _process is { HasExited: false } ? Color.ForestGreen : Color.Gray);
             if (ok)

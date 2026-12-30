@@ -314,7 +314,7 @@ public partial class MainForm
             SaveConfig(commitParams: false);
             LlamaDirAppliedExternally?.Invoke(dst);
             RefreshVersions();
-            RefreshModels();
+            RefreshModels(LlamaKey);         // DEC-284：只重扫 llama 自己，不给另三家日志添扫描行
             RefreshRunStateView();
             SetLlamaInfo("已更新", System.Drawing.Color.Green);
             ClearLlamaOffer();

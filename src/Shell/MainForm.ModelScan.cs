@@ -203,8 +203,10 @@ public partial class MainForm
     // 重扫模型目录 + 解析 llama.cpp ini，并刷新下拉、提示行、高级区。
     // **全量重扫**的调用点就这几处（别再加，尤其别加在下拉展开或服务启停/网关启停上 —— 那会白扫一遍还刷一屏日志）：
     //   · 外壳启动（MainForm 构造）
-    //   · SETUP 窗口关闭（RunSetup 挂的 Exited）、升级完成（MainForm.Update.cs）
-    //   · 设置页改了 Strata 目录 / llama_models.ini / 模块开关（Program.cs）
+    //   · SETUP 窗口关闭（RunSetup 挂的 Exited）
+    //   · 设置页改了 Strata 目录 / 模块开关（MainForm.Util.cs）
+    // DEC-284 起所有升级 / 回退收尾都走 RefreshModels(onlyKey)（Strata 的取消与下载解压校验失败干脆不重扫），
+    // DEC-097⑤ 当年留「Strata 升级全量」的理由（一次动多家）已随四模块家底各自收口而不成立。
     // 2026-10-02（DEC-033）：服务启停不【全量】重扫——那两个时点列表多半没变，扫了只有噪音。
     // 2026-10-25（DEC-222）：但「删掉某模型的配置段 → 停止再启动」确实会让列表变，所以启停那一刻补了一条
     // **带戳的窄路径**：只重扫那一个模块的列表 + 重摆下拉，不碰本函数尾部那三段、也不打扫描行 ——

@@ -325,6 +325,52 @@ internal static partial class SelfTest
                     && MainForm.CancelResetsForTest == resets0 + 2,
                     $"计数 {resets0} → {MainForm.CancelResetsForTest}");
                 uiForm.SetUpdateBusyForTest(false); uiForm.SetLlamaBusyForTest(false);
+
+                // ============ DEC-284：升级 / 回退收尾按模块窄扫，不给别家日志平白添扫描行 ============
+                {
+                    int s0 = uiForm.LogHistoryCountWhereForTest("strata", "已扫描");
+                    int l0 = uiForm.LogHistoryCountWhereForTest("llama", "已解析");
+                    int n0 = uiForm.LogHistoryCountWhereForTest("ninfer", "已解析");
+                    int p0 = uiForm.LogHistoryCountWhereForTest("seppia", "已解析");
+                    uiForm.FinishUpgradeForTest(false, "cancel");
+                    Check("DEC-284-1 更新取消没动本机：Strata 收尾一家都不重扫",
+                        uiForm.LogHistoryCountWhereForTest("strata", "已扫描") == s0
+                        && uiForm.LogHistoryCountWhereForTest("llama", "已解析") == l0
+                        && uiForm.LogHistoryCountWhereForTest("ninfer", "已解析") == n0
+                        && uiForm.LogHistoryCountWhereForTest("seppia", "已解析") == p0,
+                        $"strata {s0}->{uiForm.LogHistoryCountWhereForTest("strata", "已扫描")} "
+                        + $"llama {l0}->{uiForm.LogHistoryCountWhereForTest("llama", "已解析")} "
+                        + $"ninfer {n0}->{uiForm.LogHistoryCountWhereForTest("ninfer", "已解析")} "
+                        + $"seppia {p0}->{uiForm.LogHistoryCountWhereForTest("seppia", "已解析")}");
+                    s0 = uiForm.LogHistoryCountWhereForTest("strata", "已扫描");
+                    l0 = uiForm.LogHistoryCountWhereForTest("llama", "已解析");
+                    n0 = uiForm.LogHistoryCountWhereForTest("ninfer", "已解析");
+                    p0 = uiForm.LogHistoryCountWhereForTest("seppia", "已解析");
+                    uiForm.FinishUpgradeForTest(true, "engine");
+                    Check("DEC-284-2 Strata 升级收尾只重扫 Strata，llama / Ninfer / Seppia 的账一条都不多",
+                        uiForm.LogHistoryCountWhereForTest("strata", "已扫描") > s0
+                        && uiForm.LogHistoryCountWhereForTest("llama", "已解析") == l0
+                        && uiForm.LogHistoryCountWhereForTest("ninfer", "已解析") == n0
+                        && uiForm.LogHistoryCountWhereForTest("seppia", "已解析") == p0,
+                        $"strata {s0}->{uiForm.LogHistoryCountWhereForTest("strata", "已扫描")} "
+                        + $"llama {l0}->{uiForm.LogHistoryCountWhereForTest("llama", "已解析")} "
+                        + $"ninfer {n0}->{uiForm.LogHistoryCountWhereForTest("ninfer", "已解析")} "
+                        + $"seppia {p0}->{uiForm.LogHistoryCountWhereForTest("seppia", "已解析")}");
+                    s0 = uiForm.LogHistoryCountWhereForTest("strata", "已扫描");
+                    l0 = uiForm.LogHistoryCountWhereForTest("llama", "已解析");
+                    n0 = uiForm.LogHistoryCountWhereForTest("ninfer", "已解析");
+                    p0 = uiForm.LogHistoryCountWhereForTest("seppia", "已解析");
+                    uiForm.RefreshModelsForTest("llama");
+                    Check("DEC-284-3 llama 作用域重扫只给 llama 记扫描行，另三家一条不多",
+                        uiForm.LogHistoryCountWhereForTest("llama", "已解析") > l0
+                        && uiForm.LogHistoryCountWhereForTest("strata", "已扫描") == s0
+                        && uiForm.LogHistoryCountWhereForTest("ninfer", "已解析") == n0
+                        && uiForm.LogHistoryCountWhereForTest("seppia", "已解析") == p0,
+                        $"strata {s0}->{uiForm.LogHistoryCountWhereForTest("strata", "已扫描")} "
+                        + $"llama {l0}->{uiForm.LogHistoryCountWhereForTest("llama", "已解析")} "
+                        + $"ninfer {n0}->{uiForm.LogHistoryCountWhereForTest("ninfer", "已解析")} "
+                        + $"seppia {p0}->{uiForm.LogHistoryCountWhereForTest("seppia", "已解析")}");
+                }
                 Check("DEC-061 版本号带后缀按前导数字比：0.1.36-rc1 高于 0.1.35（以前整段解析失败当 0，误报已是最新）",
                     MainForm.CompareVersion("0.1.36-rc1", "0.1.35") > 0,
                     MainForm.CompareVersion("0.1.36-rc1", "0.1.35").ToString());

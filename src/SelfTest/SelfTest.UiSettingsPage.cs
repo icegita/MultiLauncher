@@ -258,7 +258,7 @@ internal static partial class SelfTest
                     $"llama {lB}->{uiForm.LogHistoryCountWhereForTest("llama", "已解析")} " +
                     $"ninfer {nB}->{uiForm.LogHistoryCountWhereForTest("ninfer", "已解析")}");
                 uiForm.RefreshModelsForTest();
-                Check("DEC-097⑤ 全量重扫照旧三家各记（启动 / SETUP / Strata 升级那三个时点没被削掉）",
+                Check("DEC-097⑤ 全量重扫照旧四家各记（启动 / SETUP / 设置页改 Root 或模块开关没被削掉；升级收尾自 DEC-284 改窄扫）",
                     uiForm.LogHistoryCountWhereForTest("strata", "已扫描") > sB && uiForm.LogHistoryCountWhereForTest("llama", "已解析") > lB,
                     $"strata {sB}->{uiForm.LogHistoryCountWhereForTest("strata", "已扫描")} " +
                     $"llama {lB}->{uiForm.LogHistoryCountWhereForTest("llama", "已解析")}");

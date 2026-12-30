@@ -124,9 +124,9 @@ internal static partial class SelfTest
                 // DEC-274/275（2026-12-27）：全链统一成功后问删安装包收口 + 审计修订 → 升末位（0.1.18.4 → 0.1.18.5）。
                 // DEC-276（2026-12-28）：Seppia 卡2 补「打开网页」入口（自带离线聊天网页端）→ 升末位（0.1.18.5 → 0.1.18.6）。
                 // DEC-277/278（2026-12-28）：四模块统一按需唤醒形态 + 模型下拉再点恢复已保存配置 → 升末位（0.1.18.6 → 0.1.18.7）。
-                // DEC-279~283 / BUG-101（2026-12-30）：Seppia 多档机制与跨档 ple_io 修复、撤回 Q4_K_XL 档 + 更新链自建下载父目录 → 升末位（0.1.18.7 → 0.1.18.8）。
-                Check("版本号 = v0.1.18.8（csproj 0.1.18.8；DEC-279~283 / BUG-101 那批，Seppia 多档机制与下载父目录修复）",
-                    MainForm.VersionTag() == "v0.1.18.8", MainForm.VersionTag());
+                // DEC-284 / BUG-102（2026-12-30）：升级 / 回退收尾改按模块窄扫，取代 DEC-097⑤ 的「Strata 升级全量」 → 升末位（0.1.18.8 → 0.1.18.9）。
+                Check("版本号 = v0.1.18.9（csproj 0.1.18.9；DEC-284 / BUG-102 那批，更新收尾按模块窄扫）",
+                    MainForm.VersionTag() == "v0.1.18.9", MainForm.VersionTag());
                 Check("版本显示不吃进提交号与空白（InformationalVersion 形如 0.1.8.3+<sha>，'+' 之后必须切干净）",
                     !MainForm.VersionTag().Contains('+') && !MainForm.VersionTag().Contains(' '), MainForm.VersionTag());
                 // DEC-180 的机器版护栏：csproj 里**只许有一个** `<Version>` 真标签。这个坑本仓库栽过两次 ——
