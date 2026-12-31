@@ -506,7 +506,9 @@ public partial class MainForm
         }
         catch (Exception ex)
         {
-            LogS("升级出错: " + ex.Message);
+            // 空 Message 的 Win32 IO 异常在日志里只剩「升级出错: 」，定位不到是哪一步；类型 + HResult + 栈一起落盘
+            LogS("升级出错: " + ex.GetType().FullName + " [0x" + ex.HResult.ToString("X8") + "] " + ex.Message
+                + " | " + (ex.StackTrace ?? "").Replace("\r", " ").Replace("\n", " "));
             FinishUpgrade(false, "exception");
         }
         finally
